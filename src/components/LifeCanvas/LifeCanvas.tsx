@@ -6,6 +6,7 @@ import { CameraController } from '@/components/LifeCanvas/scene/CameraController
 import { Particles } from '@/components/LifeCanvas/scene/Particles'
 import { PostFX } from '@/components/LifeCanvas/scene/PostFX'
 import { SceneManager } from '@/components/LifeCanvas/scene/SceneManager'
+import { WorldFX } from '@/components/LifeCanvas/scene/WorldFX'
 import { useLifeCanvasStore } from '@/store/lifeCanvasStore'
 
 export function LifeCanvas() {
@@ -20,6 +21,7 @@ export function LifeCanvas() {
       >
         <Suspense fallback={null}>
           <Background />
+          <WorldFX />
           <Particles />
           <SceneManager />
           <CameraController />

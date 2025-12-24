@@ -6,6 +6,14 @@ import type { FlashbackEntity, PersonEntity, SessionEntity } from '@/types/domai
 
 export type QualityTier = 'low' | 'medium' | 'high'
 
+export type WorldPreset = 'default' | 'rain' | 'snow' | 'wind' | 'sunny' | 'galaxy'
+
+export type PeripheralVisionState = {
+  enabled: boolean
+  blur: number
+  taper: number
+}
+
 export type FocusRequest = {
   flashback_id: string
   nonce: number
@@ -26,6 +34,9 @@ export type LifeCanvasUiState = {
   highlightedFlashbackIds: string[]
   focusRequest: FocusRequest | null
   softReframeRequest: SoftReframeRequest | null
+  devPanelOpen: boolean
+  worldPreset: WorldPreset
+  peripheralVision: PeripheralVisionState
 }
 
 export type ConnectionStatus = 'idle' | 'connecting' | 'connected' | 'disconnected' | 'error'
@@ -47,6 +58,7 @@ export type LifeCanvasState = {
 
   setWsUrl: (wsUrl: string) => void
   setConnection: (state: ConnectionState) => void
+  setSession: (session: SessionEntity | null) => void
   applyEvent: (event: WsEvent) => void
   setLayoutById: (layoutById: Record<string, NodeLayout>) => void
 
@@ -54,6 +66,13 @@ export type LifeCanvasState = {
   requestSoftReframe: (flashback_ids: string[], reason?: SoftReframeRequest['reason']) => void
   setHighlightedPersonId: (personId: string | null) => void
   setReducedMotion: (v: boolean) => void
+
+  setDevPanelOpen: (open: boolean) => void
+  setWorldPreset: (preset: WorldPreset) => void
+  setPeripheralVisionEnabled: (enabled: boolean) => void
+  setPeripheralVisionBlur: (blur: number) => void
+  setPeripheralVisionTaper: (taper: number) => void
+  toggleDevSession: () => void
 }
 
 function detectReducedMotion() {
@@ -95,12 +114,21 @@ export const useLifeCanvasStore = create<LifeCanvasState>((set, get) => {
       highlightedPersonId: null,
       highlightedFlashbackIds: [],
       focusRequest: null,
-      softReframeRequest: null
+      softReframeRequest: null,
+      devPanelOpen: false,
+      worldPreset: 'default',
+      peripheralVision: {
+        enabled: false,
+        blur: 0.16,
+        taper: 0.52
+      }
     },
 
     setWsUrl: (wsUrl) => set({ wsUrl }),
 
     setConnection: (connection) => set({ connection }),
+
+    setSession: (session) => set({ session }),
 
     setLayoutById: (layoutById) => set({ layoutById }),
 
@@ -148,6 +176,41 @@ export const useLifeCanvasStore = create<LifeCanvasState>((set, get) => {
     },
 
     setReducedMotion: (reducedMotion) => set((state) => ({ ui: { ...state.ui, reducedMotion } })),
+
+    setDevPanelOpen: (open) => set((state) => ({ ui: { ...state.ui, devPanelOpen: open } })),
+
+    setWorldPreset: (worldPreset) => set((state) => ({ ui: { ...state.ui, worldPreset } })),
+
+    setPeripheralVisionEnabled: (enabled) =>
+      set((state) => ({
+        ui: { ...state.ui, peripheralVision: { ...state.ui.peripheralVision, enabled } }
+      })),
+
+    setPeripheralVisionBlur: (blur) =>
+      set((state) => ({
+        ui: { ...state.ui, peripheralVision: { ...state.ui.peripheralVision, blur } }
+      })),
+
+    setPeripheralVisionTaper: (taper) =>
+      set((state) => ({
+        ui: { ...state.ui, peripheralVision: { ...state.ui.peripheralVision, taper } }
+      })),
+
+    toggleDevSession: () => {
+      const current = get().session
+      if (current) {
+        set({ session: null, referencedFlashbackIds: [] })
+        return
+      }
+
+      const focused = get().ui.focusRequest?.flashback_id
+      const fallback = Object.keys(get().flashbacksById)[0]
+      const active = focused ?? fallback
+      if (!active) return
+
+      set({ session: { session_id: 'dev', active_flashback_id: active } })
+      get().requestFocus(active, 'focus')
+    },
 
     applyEvent: (event) => {
       if (event.type === 'session_started') {

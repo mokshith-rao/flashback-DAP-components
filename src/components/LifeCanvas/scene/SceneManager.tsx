@@ -1,17 +1,91 @@
 import { useEffect, useMemo, useRef } from 'react'
 
 import type { LayoutWorkerRequest, LayoutWorkerResponse } from '@/layout/layoutWorkerProtocol'
+import type { NodeLayout } from '@/layout/layoutTypes'
 import { useLifeCanvasStore } from '@/store/lifeCanvasStore'
 
 import { FlashbackNode } from './FlashbackNode'
+
+const SQRT3 = Math.sqrt(3)
+
+const axialDirs = [
+  [1, 0],
+  [1, -1],
+  [0, -1],
+  [-1, 0],
+  [-1, 1],
+  [0, 1]
+] as const
+
+function buildHexSpiral(count: number) {
+  const coords: Array<{ q: number; r: number; ring: number }> = []
+  if (count <= 0) return coords
+
+  coords.push({ q: 0, r: 0, ring: 0 })
+
+  let k = 1
+  while (coords.length < count) {
+    let q = axialDirs[4][0] * k
+    let r = axialDirs[4][1] * k
+
+    for (let dir = 0; dir < 6; dir += 1) {
+      const [dq, dr] = axialDirs[dir]
+      for (let step = 0; step < k; step += 1) {
+        if (coords.length >= count) break
+        coords.push({ q, r, ring: k })
+        q += dq
+        r += dr
+      }
+    }
+
+    k += 1
+  }
+
+  return coords
+}
+
+function computeBrowseLayout(
+  nodes: Array<{ id: string; importance: number }>,
+  activeId: string | undefined
+): Record<string, NodeLayout> {
+  const sorted = [...nodes].sort((a, b) => a.id.localeCompare(b.id))
+  const coords = buildHexSpiral(sorted.length)
+
+  const size = 2.1
+  const layout: Record<string, NodeLayout> = {}
+
+  for (let i = 0; i < sorted.length; i += 1) {
+    const n = sorted[i]
+    const c = coords[i]
+
+    const x = size * SQRT3 * (c.q + c.r / 2)
+    const y = size * 1.5 * c.r
+    const baseScale = 0.74 + n.importance * 0.22
+    const scale = Math.min(1.15, baseScale + (n.id === activeId ? 0.22 : 0))
+
+    layout[n.id] = {
+      x,
+      y,
+      z: -c.ring * 0.12,
+      scale,
+      rotation: 0,
+      clusterKey: 'browse',
+      ring: c.ring
+    }
+  }
+
+  return layout
+}
 
 export function SceneManager() {
   const flashbacksById = useLifeCanvasStore((s) => s.flashbacksById)
   const layoutById = useLifeCanvasStore((s) => s.layoutById)
   const referencedIds = useLifeCanvasStore((s) => s.referencedFlashbackIds)
   const sessionActiveId = useLifeCanvasStore((s) => s.session?.active_flashback_id)
+  const isBrowseMode = useLifeCanvasStore((s) => s.session === null)
   const focusedId = useLifeCanvasStore((s) => s.ui.focusRequest?.flashback_id)
   const activeId = focusedId ?? sessionActiveId
+  const layoutActiveId = isBrowseMode ? focusedId : sessionActiveId
   const highlightedIds = useLifeCanvasStore((s) => s.ui.highlightedFlashbackIds)
 
   const setLayoutById = useLifeCanvasStore((s) => s.setLayoutById)
@@ -55,6 +129,11 @@ export function SceneManager() {
       return
     }
 
+    if (isBrowseMode) {
+      setLayoutById(computeBrowseLayout(nodes, layoutActiveId))
+      return
+    }
+
     const w = workerRef.current
     if (!w) return
 
@@ -66,13 +145,13 @@ export function SceneManager() {
       requestId,
       payload: {
         nodes,
-        activeId,
+        activeId: layoutActiveId,
         referencedIds
       }
     }
 
     w.postMessage(msg)
-  }, [activeId, nodes, referencedIds, setLayoutById])
+  }, [isBrowseMode, layoutActiveId, nodes, referencedIds, setLayoutById])
 
   return (
     <group>

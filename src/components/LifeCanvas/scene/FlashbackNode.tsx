@@ -7,7 +7,6 @@ import {
   Group,
   Mesh,
   MeshBasicMaterial,
-  MeshStandardMaterial,
   Texture
 } from 'three'
 
@@ -29,14 +28,34 @@ export type FlashbackNodeProps = {
 }
 
 type MaterialSlot = {
-  mat: MeshStandardMaterial | null
+  mat: MeshBasicMaterial | null
   url: string | null
   tex: Texture | null
 }
 
+function applyCoverToSquare(tex: Texture) {
+  const img = tex.image as unknown as { width?: number; height?: number } | undefined
+  const w = img?.width
+  const h = img?.height
+  if (!w || !h) return
+
+  const aspect = w / h
+  if (aspect > 1) {
+    const rx = 1 / aspect
+    tex.repeat.set(rx, 1)
+    tex.offset.set((1 - rx) / 2, 0)
+  } else {
+    const ry = aspect
+    tex.repeat.set(1, ry)
+    tex.offset.set(0, (1 - ry) / 2)
+  }
+
+  tex.needsUpdate = true
+}
+
 function getStateTone(image_state: FlashbackEntity['image_state']) {
-  if (image_state === 'sketch') return 0.78
-  if (image_state === 'draft') return 0.9
+  if (image_state === 'sketch') return 0.9
+  if (image_state === 'draft') return 0.96
   return 1
 }
 
@@ -72,22 +91,22 @@ export function FlashbackNode({
     const a = slotA.current
     const b = slotB.current
 
-    const frontMat = new MeshStandardMaterial({
+    const frontMat = new MeshBasicMaterial({
       color: new Color(tone, tone, tone),
       transparent: true,
       opacity: 1,
-      roughness: 0.95,
-      metalness: 0,
-      side: DoubleSide
+      side: DoubleSide,
+      fog: false,
+      toneMapped: false
     })
 
-    const backMat = new MeshStandardMaterial({
+    const backMat = new MeshBasicMaterial({
       color: new Color(tone, tone, tone),
       transparent: true,
       opacity: 0,
-      roughness: 0.95,
-      metalness: 0,
-      side: DoubleSide
+      side: DoubleSide,
+      fog: false,
+      toneMapped: false
     })
 
     frontMesh.material = frontMat
@@ -127,22 +146,12 @@ export function FlashbackNode({
     b.color.copy(c)
 
     const glow = glowColor
-    const baseEmissive = 0.18 + flashback.importance * 0.9
-    const bump = (isActive ? 0.75 : 0) + (isReferenced ? 0.25 : 0) + (isHighlighted ? 0.35 : 0)
-    const intensity = (baseEmissive + bump) * (flashback.image_state === 'sketch' ? 0.5 : 1)
-
-    a.emissive.copy(glow)
-    b.emissive.copy(glow)
-
-    a.emissiveIntensity = intensity
-    b.emissiveIntensity = intensity
-
-    a.roughness = flashback.image_state === 'final' ? 0.7 : 0.92
-    b.roughness = flashback.image_state === 'final' ? 0.7 : 0.92
 
     if (haloMatRef.current) {
       haloMatRef.current.color.copy(glow)
-      haloMatRef.current.opacity = isActive ? 0.35 : isHighlighted ? 0.26 : isReferenced ? 0.22 : 0.16
+      const base = 0.12 + flashback.importance * 0.14
+      const boost = (isActive ? 0.18 : 0) + (isHighlighted ? 0.1 : 0) + (isReferenced ? 0.06 : 0)
+      haloMatRef.current.opacity = Math.min(0.46, base + boost)
     }
   }, [flashback.emotion, flashback.image_state, flashback.importance, glowColor, isActive, isHighlighted, isReferenced])
 
@@ -177,6 +186,7 @@ export function FlashbackNode({
           return
         }
 
+        applyCoverToSquare(tex)
         back.mat.map = tex
         back.mat.needsUpdate = true
         back.tex = tex
@@ -284,7 +294,7 @@ export function FlashbackNode({
   return (
     <group ref={groupRef}>
       <mesh position={[0, 0, -0.08]}>
-        <circleGeometry args={[1.55, 52]} />
+        <ringGeometry args={[1.38, 1.58, 64]} />
         <meshBasicMaterial
           ref={haloMatRef}
           color={glowColor}
@@ -303,7 +313,7 @@ export function FlashbackNode({
         }}
         onPointerDown={(e) => e.stopPropagation()}
       >
-        <planeGeometry args={[2.6, 1.7]} />
+        <circleGeometry args={[1.32, 54]} />
       </mesh>
 
       <mesh
@@ -314,7 +324,7 @@ export function FlashbackNode({
         }}
         onPointerDown={(e) => e.stopPropagation()}
       >
-        <planeGeometry args={[2.6, 1.7]} />
+        <circleGeometry args={[1.32, 54]} />
       </mesh>
     </group>
   )
