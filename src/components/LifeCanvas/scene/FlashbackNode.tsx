@@ -1,0 +1,321 @@
+import gsap from 'gsap'
+import { useEffect, useMemo, useRef } from 'react'
+import {
+  AdditiveBlending,
+  Color,
+  DoubleSide,
+  Group,
+  Mesh,
+  MeshBasicMaterial,
+  MeshStandardMaterial,
+  Texture
+} from 'three'
+
+import { useFrame } from '@react-three/fiber'
+
+import { acquireTexture, releaseTexture } from '@/components/LifeCanvas/scene/textureCache'
+import type { NodeLayout } from '@/layout/layoutTypes'
+import { useLifeCanvasStore } from '@/store/lifeCanvasStore'
+import type { FlashbackEntity } from '@/types/domain'
+import { emotionGlow } from '@/theme/theme'
+
+export type FlashbackNodeProps = {
+  flashback: FlashbackEntity
+  layout?: NodeLayout
+  isActive: boolean
+  isReferenced: boolean
+  isHighlighted: boolean
+  onSelect: () => void
+}
+
+type MaterialSlot = {
+  mat: MeshStandardMaterial | null
+  url: string | null
+  tex: Texture | null
+}
+
+function getStateTone(image_state: FlashbackEntity['image_state']) {
+  if (image_state === 'sketch') return 0.78
+  if (image_state === 'draft') return 0.9
+  return 1
+}
+
+export function FlashbackNode({
+  flashback,
+  layout,
+  isActive,
+  isReferenced,
+  isHighlighted,
+  onSelect
+}: FlashbackNodeProps) {
+  const reducedMotion = useLifeCanvasStore((s) => s.ui.reducedMotion)
+
+  const groupRef = useRef<Group>(null)
+  const frontMeshRef = useRef<Mesh>(null)
+  const backMeshRef = useRef<Mesh>(null)
+  const haloMatRef = useRef<MeshBasicMaterial>(null)
+
+  const slotA = useRef<MaterialSlot>({ mat: null, url: null, tex: null })
+  const slotB = useRef<MaterialSlot>({ mat: null, url: null, tex: null })
+  const frontSlot = useRef<'a' | 'b'>('a')
+  const crossfadeTween = useRef<gsap.core.Tween | null>(null)
+
+  const tone = getStateTone(flashback.image_state)
+
+  const glowColor = useMemo(() => new Color(emotionGlow[flashback.emotion]), [flashback.emotion])
+
+  useEffect(() => {
+    const frontMesh = frontMeshRef.current
+    const backMesh = backMeshRef.current
+    if (!frontMesh || !backMesh) return
+
+    const a = slotA.current
+    const b = slotB.current
+
+    const frontMat = new MeshStandardMaterial({
+      color: new Color(tone, tone, tone),
+      transparent: true,
+      opacity: 1,
+      roughness: 0.95,
+      metalness: 0,
+      side: DoubleSide
+    })
+
+    const backMat = new MeshStandardMaterial({
+      color: new Color(tone, tone, tone),
+      transparent: true,
+      opacity: 0,
+      roughness: 0.95,
+      metalness: 0,
+      side: DoubleSide
+    })
+
+    frontMesh.material = frontMat
+    backMesh.material = backMat
+
+    slotA.current.mat = frontMat
+    slotB.current.mat = backMat
+
+    return () => {
+      crossfadeTween.current?.kill()
+
+      const urls = [a.url, b.url].filter(Boolean) as string[]
+      for (const url of urls) releaseTexture(url)
+
+      try {
+        frontMat.dispose()
+      } catch {
+        // noop
+      }
+      try {
+        backMat.dispose()
+      } catch {
+        // noop
+      }
+    }
+  }, [tone])
+
+  useEffect(() => {
+    const a = slotA.current.mat
+    const b = slotB.current.mat
+    if (!a || !b) return
+
+    const t = getStateTone(flashback.image_state)
+    const c = new Color(t, t, t)
+
+    a.color.copy(c)
+    b.color.copy(c)
+
+    const glow = glowColor
+    const baseEmissive = 0.18 + flashback.importance * 0.9
+    const bump = (isActive ? 0.75 : 0) + (isReferenced ? 0.25 : 0) + (isHighlighted ? 0.35 : 0)
+    const intensity = (baseEmissive + bump) * (flashback.image_state === 'sketch' ? 0.5 : 1)
+
+    a.emissive.copy(glow)
+    b.emissive.copy(glow)
+
+    a.emissiveIntensity = intensity
+    b.emissiveIntensity = intensity
+
+    a.roughness = flashback.image_state === 'final' ? 0.7 : 0.92
+    b.roughness = flashback.image_state === 'final' ? 0.7 : 0.92
+
+    if (haloMatRef.current) {
+      haloMatRef.current.color.copy(glow)
+      haloMatRef.current.opacity = isActive ? 0.35 : isHighlighted ? 0.26 : isReferenced ? 0.22 : 0.16
+    }
+  }, [flashback.emotion, flashback.image_state, flashback.importance, glowColor, isActive, isHighlighted, isReferenced])
+
+  useEffect(() => {
+    const url = flashback.image_url
+    const frontKey = frontSlot.current
+    const front = frontKey === 'a' ? slotA.current : slotB.current
+    const back = frontKey === 'a' ? slotB.current : slotA.current
+
+    if (front.url === url) return
+
+    crossfadeTween.current?.kill()
+
+    let cancelled = false
+
+    const prevBackUrl = back.url
+    if (prevBackUrl && prevBackUrl !== url) {
+      releaseTexture(prevBackUrl)
+      back.url = null
+      back.tex = null
+    }
+
+    acquireTexture(url)
+      .then((tex) => {
+        if (cancelled) {
+          releaseTexture(url)
+          return
+        }
+
+        if (!back.mat) {
+          releaseTexture(url)
+          return
+        }
+
+        back.mat.map = tex
+        back.mat.needsUpdate = true
+        back.tex = tex
+        back.url = url
+
+        const runSwap = () => {
+          const oldFrontUrl = front.url
+
+          if (front.mat) front.mat.opacity = 0
+          if (back.mat) back.mat.opacity = 1
+
+          frontSlot.current = frontKey === 'a' ? 'b' : 'a'
+
+          if (oldFrontUrl) {
+            releaseTexture(oldFrontUrl)
+          }
+
+          front.url = null
+          front.tex = null
+        }
+
+        if (reducedMotion) {
+          runSwap()
+          return
+        }
+
+        const frontMat = front.mat
+        const backMat = back.mat
+        if (!frontMat || !backMat) return
+
+        backMat.opacity = 0
+
+        const proxy = { t: 0 }
+        crossfadeTween.current = gsap.to(proxy, {
+          t: 1,
+          duration: 0.85,
+          ease: 'power2.out',
+          onUpdate: () => {
+            const tt = proxy.t
+            backMat.opacity = tt
+            frontMat.opacity = 1 - tt
+          },
+          onComplete: () => {
+            runSwap()
+          }
+        })
+      })
+      .catch((err) => {
+        console.error('[LifeCanvas] Texture load failed', err)
+      })
+
+    return () => {
+      cancelled = true
+    }
+  }, [flashback.image_url, reducedMotion])
+
+  useEffect(() => {
+    const g = groupRef.current
+    if (!g) return
+
+    const l: NodeLayout =
+      layout ??
+      ({ x: 0, y: 0, z: 0, scale: 0.9, rotation: 0, clusterKey: 'fallback', ring: 2 } satisfies NodeLayout)
+
+    if (reducedMotion) {
+      g.position.set(l.x, l.y, l.z)
+      g.scale.setScalar(l.scale)
+      g.rotation.z = l.rotation
+      return
+    }
+
+    gsap.to(g.position, {
+      x: l.x,
+      y: l.y,
+      z: l.z,
+      duration: 1.05,
+      ease: 'power3.out'
+    })
+
+    gsap.to(g.scale, {
+      x: l.scale,
+      y: l.scale,
+      z: l.scale,
+      duration: 1.05,
+      ease: 'power3.out'
+    })
+
+    gsap.to(g.rotation, {
+      z: l.rotation,
+      duration: 1.05,
+      ease: 'power3.out'
+    })
+  }, [layout, reducedMotion])
+
+  useFrame((state) => {
+    const g = groupRef.current
+    if (!g || reducedMotion) return
+
+    const t = state.clock.getElapsedTime()
+    const wobble = isActive ? 0.022 : isHighlighted ? 0.016 : 0.01
+    g.rotation.x = Math.sin(t * 0.6 + flashback.flashback_id.length) * wobble
+    g.rotation.y = Math.cos(t * 0.55 + flashback.flashback_id.length) * wobble
+  })
+
+  return (
+    <group ref={groupRef}>
+      <mesh position={[0, 0, -0.08]}>
+        <circleGeometry args={[1.55, 52]} />
+        <meshBasicMaterial
+          ref={haloMatRef}
+          color={glowColor}
+          transparent
+          opacity={0.16}
+          blending={AdditiveBlending}
+          depthWrite={false}
+        />
+      </mesh>
+
+      <mesh
+        ref={backMeshRef}
+        onClick={(e) => {
+          e.stopPropagation()
+          onSelect()
+        }}
+        onPointerDown={(e) => e.stopPropagation()}
+      >
+        <planeGeometry args={[2.6, 1.7]} />
+      </mesh>
+
+      <mesh
+        ref={frontMeshRef}
+        onClick={(e) => {
+          e.stopPropagation()
+          onSelect()
+        }}
+        onPointerDown={(e) => e.stopPropagation()}
+      >
+        <planeGeometry args={[2.6, 1.7]} />
+      </mesh>
+    </group>
+  )
+}

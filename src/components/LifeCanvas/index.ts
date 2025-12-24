@@ -1,0 +1,1 @@
+export { LifeCanvas } from './LifeCanvas'

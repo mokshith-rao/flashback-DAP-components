@@ -1,0 +1,37 @@
+.lc-conn {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 12px;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+  z-index: 30;
+}
+
+.lc-conn__pill {
+  pointer-events: none;
+  max-width: min(760px, calc(100vw - 40px));
+  padding: 10px 12px;
+  border-radius: 999px;
+  background: rgba(12, 18, 32, 0.7);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  backdrop-filter: blur(10px);
+  display: flex;
+  gap: 10px;
+  align-items: baseline;
+}
+
+.lc-conn__label {
+  font-weight: 650;
+  font-size: 13px;
+  letter-spacing: 0.2px;
+}
+
+.lc-conn__detail {
+  font-size: 12px;
+  opacity: 0.8;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
