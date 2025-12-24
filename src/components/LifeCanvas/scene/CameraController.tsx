@@ -1,6 +1,6 @@
 import gsap from 'gsap'
 import { useEffect, useMemo, useRef } from 'react'
-import { PerspectiveCamera, Plane, Raycaster, Vector2, Vector3 } from 'three'
+import { PerspectiveCamera, Vector3 } from 'three'
 
 import { useFrame, useThree } from '@react-three/fiber'
 
@@ -21,24 +21,31 @@ export function CameraController() {
   const isBrowseMode = useLifeCanvasStore((s) => s.session === null)
   const focusFlashbackId = useLifeCanvasStore((s) => s.ui.focusRequest?.flashback_id)
   const focusNonce = useLifeCanvasStore((s) => s.ui.focusRequest?.nonce)
+  const focusReason = useLifeCanvasStore((s) => s.ui.focusRequest?.reason)
   const reframeFlashbackIds = useLifeCanvasStore((s) => s.ui.softReframeRequest?.flashback_ids)
   const reframeNonce = useLifeCanvasStore((s) => s.ui.softReframeRequest?.nonce)
   const layoutById = useLifeCanvasStore((s) => s.layoutById)
+  const logDebug = useLifeCanvasStore((s) => s.logDebug)
 
   const target = useRef(new Vector3(0, 0, 0))
   const idleBase = useRef(new Vector3(0, 0, 12))
   const activeTween = useRef<gsap.core.Tween | null>(null)
   const cameraTween = useRef<gsap.core.Tween | null>(null)
 
+  const handledFocus = useRef<{ nonce: number; hadLayout: boolean } | null>(null)
+  const handledReframe = useRef<number | null>(null)
+  const lastFocusAt = useRef<number>(0)
+  const lastFocusReason = useRef<'focus' | 'navigate'>('focus')
+
   const isPanning = useRef(false)
   const panPointerId = useRef<number | null>(null)
-  const panPlane = useRef(new Plane(new Vector3(0, 0, 1), 0))
-  const raycasterRef = useRef(new Raycaster())
-  const ndcRef = useRef(new Vector2())
-  const panStartWorld = useRef(new Vector3())
+  const panStartClient = useRef({ x: 0, y: 0 })
+  const panNowClient = useRef({ x: 0, y: 0 })
   const panStartCamera = useRef(new Vector3())
   const panStartTarget = useRef(new Vector3())
-  const panTmp = useRef(new Vector3())
+  const panStarted = useRef(false)
+  const panRect = useRef({ w: 1, h: 1 })
+  const panWorld = useRef({ w: 1, h: 1 })
 
   const baseEase = useMemo(() => (reducedMotion ? 'none' : 'power3.out'), [reducedMotion])
 
@@ -56,93 +63,129 @@ export function CameraController() {
 
     const canvas = gl.domElement
 
-    const getIntersection = (event: PointerEvent, out: Vector3) => {
-      const rect = canvas.getBoundingClientRect()
-      const nx = ((event.clientX - rect.left) / rect.width) * 2 - 1
-      const ny = -(((event.clientY - rect.top) / rect.height) * 2 - 1)
-      ndcRef.current.set(nx, ny)
-
-      raycasterRef.current.setFromCamera(ndcRef.current, camera)
-      return raycasterRef.current.ray.intersectPlane(panPlane.current, out)
-    }
-
     const onPointerDown = (event: PointerEvent) => {
       if (event.button !== 0) return
 
       panPointerId.current = event.pointerId
-      isPanning.current = true
-
-      panPlane.current.normal.set(0, 0, 1)
-      panPlane.current.constant = -target.current.z
-
+      panStartClient.current = { x: event.clientX, y: event.clientY }
+      panNowClient.current = { x: event.clientX, y: event.clientY }
       panStartCamera.current.copy(camera.position)
       panStartTarget.current.copy(target.current)
+      panStarted.current = false
+      isPanning.current = true
 
-      const hit = getIntersection(event, panStartWorld.current)
-      if (!hit) {
-        panPointerId.current = null
-        isPanning.current = false
-        return
+      const rect = canvas.getBoundingClientRect()
+      panRect.current = { w: Math.max(1, rect.width), h: Math.max(1, rect.height) }
+
+      const cam = camera as PerspectiveCamera
+      const aspect = panRect.current.w / panRect.current.h
+      const fovRad = (cam.fov * Math.PI) / 180
+      const planeZ = panStartTarget.current.z
+      const d = Math.abs(panStartCamera.current.z - planeZ)
+      const worldH = 2 * d * Math.tan(fovRad / 2)
+      const worldW = worldH * aspect
+      panWorld.current = { w: worldW, h: worldH }
+
+      try {
+        canvas.setPointerCapture(event.pointerId)
+      } catch {
+        // noop
       }
-
-      activeTween.current?.kill()
-      cameraTween.current?.kill()
     }
 
     const onPointerMove = (event: PointerEvent) => {
       if (!isPanning.current) return
       if (panPointerId.current === null || event.pointerId !== panPointerId.current) return
 
-      const hit = getIntersection(event, panTmp.current)
-      if (!hit) return
+      panNowClient.current = { x: event.clientX, y: event.clientY }
 
-      panTmp.current.sub(panStartWorld.current)
+      const dx = panNowClient.current.x - panStartClient.current.x
+      const dy = panNowClient.current.y - panStartClient.current.y
 
-      camera.position.copy(panStartCamera.current).sub(panTmp.current)
-      target.current.copy(panStartTarget.current).sub(panTmp.current)
-      idleBase.current.copy(camera.position)
+      const dragDistSq = dx * dx + dy * dy
+      if (!panStarted.current) {
+        if (dragDistSq < 16) return
+        panStarted.current = true
+        activeTween.current?.kill()
+        cameraTween.current?.kill()
+        logDebug('browse_pan_start')
+      }
     }
 
     const onPointerUp = (event: PointerEvent) => {
       if (panPointerId.current === null || event.pointerId !== panPointerId.current) return
 
+      if (panStarted.current) {
+        const dx = event.clientX - panStartClient.current.x
+        const dy = event.clientY - panStartClient.current.y
+        logDebug('browse_pan_end', { dx, dy })
+      }
+
+      try {
+        canvas.releasePointerCapture(event.pointerId)
+      } catch {
+        // noop
+      }
+
       panPointerId.current = null
       isPanning.current = false
+      panStarted.current = false
       idleBase.current.copy(camera.position)
     }
 
-    canvas.addEventListener('pointerdown', onPointerDown, { capture: true })
-    window.addEventListener('pointermove', onPointerMove, { capture: true })
-    window.addEventListener('pointerup', onPointerUp, { capture: true })
+    const onPointerCancel = (event: PointerEvent) => {
+      if (panPointerId.current === null || event.pointerId !== panPointerId.current) return
+      panPointerId.current = null
+      isPanning.current = false
+      panStarted.current = false
+    }
+
+    canvas.addEventListener('pointerdown', onPointerDown)
+    canvas.addEventListener('pointermove', onPointerMove)
+    canvas.addEventListener('pointerup', onPointerUp)
+    canvas.addEventListener('pointercancel', onPointerCancel)
 
     return () => {
-      canvas.removeEventListener('pointerdown', onPointerDown, { capture: true })
-      window.removeEventListener('pointermove', onPointerMove, { capture: true })
-      window.removeEventListener('pointerup', onPointerUp, { capture: true })
+      canvas.removeEventListener('pointerdown', onPointerDown)
+      canvas.removeEventListener('pointermove', onPointerMove)
+      canvas.removeEventListener('pointerup', onPointerUp)
+      canvas.removeEventListener('pointercancel', onPointerCancel)
 
       panPointerId.current = null
       isPanning.current = false
+      panStarted.current = false
     }
   }, [camera, gl, isBrowseMode])
 
   useEffect(() => {
-    if (!focusFlashbackId) return
+    if (!focusFlashbackId || focusNonce === undefined) return
 
     const layout = layoutById[focusFlashbackId]
+    const hadLayout = Boolean(layout)
+    const prev = handledFocus.current
+
+    if (prev && prev.nonce === focusNonce && (prev.hadLayout || !hadLayout)) return
+    handledFocus.current = { nonce: focusNonce, hadLayout }
     const center = new Vector3(layout?.x ?? 0, layout?.y ?? 0, layout?.z ?? 0)
 
     const scale = layout?.scale ?? 1
     const distance = 7.5 - Math.min(1.4, Math.max(0, scale - 0.8)) * 1.8
 
-    const dest = new Vector3(center.x * 0.25, center.y * 0.25, center.z + distance)
+    const dest = new Vector3(center.x, center.y, center.z + distance)
 
     activeTween.current?.kill()
     cameraTween.current?.kill()
+
+    lastFocusAt.current = Date.now()
+    lastFocusReason.current = focusReason ?? 'focus'
+
+    logDebug('camera_focus_start', { flashback_id: focusFlashbackId, reason: focusReason ?? 'focus' })
 
     if (reducedMotion) {
       camera.position.copy(dest)
       target.current.copy(center)
       idleBase.current.copy(dest)
+      logDebug('camera_focus_end', { flashback_id: focusFlashbackId, reducedMotion: true })
       return
     }
 
@@ -160,6 +203,7 @@ export function CameraController() {
       ease: baseEase,
       onComplete: () => {
         idleBase.current.copy(camera.position)
+        logDebug('camera_focus_end', { flashback_id: focusFlashbackId })
       }
     })
 
@@ -173,10 +217,31 @@ export function CameraController() {
         target.current.set(proxy.cx, proxy.cy, proxy.cz)
       }
     })
-  }, [baseEase, camera.position, focusFlashbackId, focusNonce, layoutById, reducedMotion])
+  }, [baseEase, camera.position, focusFlashbackId, focusNonce, focusReason, layoutById, logDebug, reducedMotion])
 
   useEffect(() => {
-    if (!reframeFlashbackIds || reframeFlashbackIds.length === 0) return
+    if (!reframeFlashbackIds || reframeFlashbackIds.length === 0 || reframeNonce === undefined) return
+
+    if (handledReframe.current === reframeNonce) return
+    handledReframe.current = reframeNonce
+
+    const recentMs = Date.now() - lastFocusAt.current
+    if (lastFocusReason.current === 'navigate' && recentMs < 900) {
+      logDebug('camera_reframe_skip_recent_navigate', { recentMs, flashback_ids: reframeFlashbackIds })
+      return
+    }
+
+    if (
+      lastFocusReason.current === 'navigate' &&
+      focusFlashbackId &&
+      !reframeFlashbackIds.includes(focusFlashbackId)
+    ) {
+      logDebug('camera_reframe_skip_not_includes_focus', {
+        focus_flashback_id: focusFlashbackId,
+        flashback_ids: reframeFlashbackIds
+      })
+      return
+    }
 
     const pts = reframeFlashbackIds
       .map((id) => layoutById[id])
@@ -195,15 +260,18 @@ export function CameraController() {
     radius = radius + 1.2
 
     const dist = computeDistanceForRadius(radius, cameraFov) * 0.9
-    const dest = new Vector3(center.x * 0.2, center.y * 0.2, center.z + dist)
+    const dest = new Vector3(center.x, center.y, center.z + dist)
 
     activeTween.current?.kill()
     cameraTween.current?.kill()
+
+    logDebug('camera_reframe_start', { flashback_ids: reframeFlashbackIds })
 
     if (reducedMotion) {
       camera.position.copy(dest)
       target.current.copy(center)
       idleBase.current.copy(dest)
+      logDebug('camera_reframe_end', { reducedMotion: true })
       return
     }
 
@@ -221,6 +289,7 @@ export function CameraController() {
       ease: baseEase,
       onComplete: () => {
         idleBase.current.copy(camera.position)
+        logDebug('camera_reframe_end')
       }
     })
 
@@ -234,9 +303,31 @@ export function CameraController() {
         target.current.set(proxy.cx, proxy.cy, proxy.cz)
       }
     })
-  }, [baseEase, camera.position, cameraFov, layoutById, reducedMotion, reframeNonce, reframeFlashbackIds])
+  }, [
+    baseEase,
+    camera.position,
+    cameraFov,
+    focusFlashbackId,
+    layoutById,
+    logDebug,
+    reducedMotion,
+    reframeNonce,
+    reframeFlashbackIds
+  ])
 
   useFrame((state) => {
+    if (isBrowseMode && isPanning.current && panStarted.current) {
+      const dx = panNowClient.current.x - panStartClient.current.x
+      const dy = panNowClient.current.y - panStartClient.current.y
+
+      const wx = (-dx / panRect.current.w) * panWorld.current.w
+      const wy = (dy / panRect.current.h) * panWorld.current.h
+
+      camera.position.set(panStartCamera.current.x + wx, panStartCamera.current.y + wy, panStartCamera.current.z)
+      target.current.set(panStartTarget.current.x + wx, panStartTarget.current.y + wy, panStartTarget.current.z)
+      idleBase.current.copy(camera.position)
+    }
+
     if (
       !isBrowseMode &&
       !reducedMotion &&
@@ -250,7 +341,9 @@ export function CameraController() {
       camera.position.z = idleBase.current.z + Math.sin(t * 0.07) * 0.06
     }
 
+    camera.up.set(0, 1, 0)
     camera.lookAt(target.current)
+    camera.rotation.z = 0
   })
 
   return null

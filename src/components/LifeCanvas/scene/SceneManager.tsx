@@ -170,6 +170,7 @@ export function SceneManager() {
             isReferenced={isReferenced}
             isHighlighted={isHighlighted}
             onSelect={() => requestFocus(id, 'focus')}
+            onNavigate={() => requestFocus(id, 'navigate')}
           />
         )
       })}

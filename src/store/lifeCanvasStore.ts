@@ -6,6 +6,8 @@ import type { FlashbackEntity, PersonEntity, SessionEntity } from '@/types/domai
 
 export type QualityTier = 'low' | 'medium' | 'high'
 
+export type QualityMode = 'auto' | 'manual'
+
 export type WorldPreset = 'default' | 'rain' | 'snow' | 'wind' | 'sunny' | 'galaxy'
 
 export type PeripheralVisionState = {
@@ -29,6 +31,7 @@ export type SoftReframeRequest = {
 export type LifeCanvasUiState = {
   reducedMotion: boolean
   qualityTier: QualityTier
+  qualityMode: QualityMode
   isMobile: boolean
   highlightedPersonId: string | null
   highlightedFlashbackIds: string[]
@@ -46,6 +49,20 @@ export type ConnectionState = {
   detail?: string
 }
 
+export type DebugLogLevel = 'info' | 'warn' | 'error'
+
+export type DebugLog = {
+  ts: number
+  level: DebugLogLevel
+  event: string
+  data?: unknown
+}
+
+export type DebugState = {
+  enabled: boolean
+  logs: DebugLog[]
+}
+
 export type LifeCanvasState = {
   wsUrl?: string
   connection: ConnectionState
@@ -55,6 +72,7 @@ export type LifeCanvasState = {
   layoutById: Record<string, NodeLayout>
   referencedFlashbackIds: string[]
   ui: LifeCanvasUiState
+  debug: DebugState
 
   setWsUrl: (wsUrl: string) => void
   setConnection: (state: ConnectionState) => void
@@ -67,12 +85,19 @@ export type LifeCanvasState = {
   setHighlightedPersonId: (personId: string | null) => void
   setReducedMotion: (v: boolean) => void
 
+  setQualityTier: (tier: QualityTier) => void
+  setQualityAuto: () => void
+
   setDevPanelOpen: (open: boolean) => void
   setWorldPreset: (preset: WorldPreset) => void
   setPeripheralVisionEnabled: (enabled: boolean) => void
   setPeripheralVisionBlur: (blur: number) => void
   setPeripheralVisionTaper: (taper: number) => void
   toggleDevSession: () => void
+
+  setDebugEnabled: (enabled: boolean) => void
+  logDebug: (event: string, data?: unknown, level?: DebugLogLevel) => void
+  clearDebugLogs: () => void
 }
 
 function detectReducedMotion() {
@@ -98,6 +123,8 @@ function detectQualityTier(isMobile: boolean): QualityTier {
 
 export const useLifeCanvasStore = create<LifeCanvasState>((set, get) => {
   const isMobile = detectMobile()
+  const autoQuality = detectQualityTier(isMobile)
+  const maxLogs = 80
 
   return {
     wsUrl: undefined,
@@ -110,7 +137,8 @@ export const useLifeCanvasStore = create<LifeCanvasState>((set, get) => {
     ui: {
       reducedMotion: detectReducedMotion(),
       isMobile,
-      qualityTier: detectQualityTier(isMobile),
+      qualityTier: autoQuality,
+      qualityMode: 'auto',
       highlightedPersonId: null,
       highlightedFlashbackIds: [],
       focusRequest: null,
@@ -124,6 +152,11 @@ export const useLifeCanvasStore = create<LifeCanvasState>((set, get) => {
       }
     },
 
+    debug: {
+      enabled: true,
+      logs: []
+    },
+
     setWsUrl: (wsUrl) => set({ wsUrl }),
 
     setConnection: (connection) => set({ connection }),
@@ -132,29 +165,35 @@ export const useLifeCanvasStore = create<LifeCanvasState>((set, get) => {
 
     setLayoutById: (layoutById) => set({ layoutById }),
 
-    requestFocus: (flashback_id, reason = 'focus') =>
+    requestFocus: (flashback_id, reason = 'focus') => {
+      const nonce = (get().ui.focusRequest?.nonce ?? 0) + 1
       set((state) => ({
         ui: {
           ...state.ui,
           focusRequest: {
             flashback_id,
-            nonce: (state.ui.focusRequest?.nonce ?? 0) + 1,
+            nonce,
             reason
           }
         }
-      })),
+      }))
+      get().logDebug('focus_request', { flashback_id, reason, nonce })
+    },
 
-    requestSoftReframe: (flashback_ids, reason = 'references') =>
+    requestSoftReframe: (flashback_ids, reason = 'references') => {
+      const nonce = (get().ui.softReframeRequest?.nonce ?? 0) + 1
       set((state) => ({
         ui: {
           ...state.ui,
           softReframeRequest: {
             flashback_ids,
-            nonce: (state.ui.softReframeRequest?.nonce ?? 0) + 1,
+            nonce,
             reason
           }
         }
-      })),
+      }))
+      get().logDebug('soft_reframe_request', { flashback_ids, reason, nonce })
+    },
 
     setHighlightedPersonId: (personId) => {
       const flashbacks = Object.values(get().flashbacksById)
@@ -176,6 +215,17 @@ export const useLifeCanvasStore = create<LifeCanvasState>((set, get) => {
     },
 
     setReducedMotion: (reducedMotion) => set((state) => ({ ui: { ...state.ui, reducedMotion } })),
+
+    setQualityTier: (tier) => {
+      set((state) => ({ ui: { ...state.ui, qualityTier: tier, qualityMode: 'manual' } }))
+      get().logDebug('quality_set', { mode: 'manual', tier })
+    },
+
+    setQualityAuto: () => {
+      const tier = detectQualityTier(isMobile)
+      set((state) => ({ ui: { ...state.ui, qualityTier: tier, qualityMode: 'auto' } }))
+      get().logDebug('quality_set', { mode: 'auto', tier })
+    },
 
     setDevPanelOpen: (open) => set((state) => ({ ui: { ...state.ui, devPanelOpen: open } })),
 
@@ -200,6 +250,7 @@ export const useLifeCanvasStore = create<LifeCanvasState>((set, get) => {
       const current = get().session
       if (current) {
         set({ session: null, referencedFlashbackIds: [] })
+        get().logDebug('dev_session_end')
         return
       }
 
@@ -210,7 +261,22 @@ export const useLifeCanvasStore = create<LifeCanvasState>((set, get) => {
 
       set({ session: { session_id: 'dev', active_flashback_id: active } })
       get().requestFocus(active, 'focus')
+      get().logDebug('dev_session_start', { active_flashback_id: active })
     },
+
+    setDebugEnabled: (enabled) => set((state) => ({ debug: { ...state.debug, enabled } })),
+
+    logDebug: (event, data, level = 'info') => {
+      if (!get().debug.enabled) return
+      const now = Date.now()
+      set((state) => {
+        const next: DebugLog = { ts: now, level, event, data }
+        const logs = [next, ...state.debug.logs].slice(0, maxLogs)
+        return { debug: { ...state.debug, logs } }
+      })
+    },
+
+    clearDebugLogs: () => set((state) => ({ debug: { ...state.debug, logs: [] } })),
 
     applyEvent: (event) => {
       if (event.type === 'session_started') {

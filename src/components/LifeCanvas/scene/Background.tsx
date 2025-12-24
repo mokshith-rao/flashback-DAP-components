@@ -1,10 +1,29 @@
 import { useEffect } from 'react'
-import { FogExp2 } from 'three'
+import { BackSide, BufferAttribute, Color, FogExp2, SphereGeometry } from 'three'
 
 import { Sky, Stars } from '@react-three/drei'
 import { useThree } from '@react-three/fiber'
 
 import { useLifeCanvasStore } from '@/store/lifeCanvasStore'
+
+function buildDomeGeometry(radius: number, segments: number, top: Color, bottom: Color) {
+  const g = new SphereGeometry(radius, segments, segments)
+  const pos = g.attributes.position
+  const colors = new Float32Array(pos.count * 3)
+
+  for (let i = 0; i < pos.count; i += 1) {
+    const y = pos.getY(i) / radius
+    const t = Math.min(1, Math.max(0, (y + 0.25) / 1.25))
+    const c = bottom.clone().lerp(top, t)
+    const j = i * 3
+    colors[j + 0] = c.r
+    colors[j + 1] = c.g
+    colors[j + 2] = c.b
+  }
+
+  g.setAttribute('color', new BufferAttribute(colors, 3))
+  return g
+}
 
 export function Background() {
   const { gl, scene } = useThree()
@@ -16,25 +35,25 @@ export function Background() {
     worldPreset === 'galaxy'
       ? 0x020012
       : worldPreset === 'sunny'
-        ? 0x05070f
+        ? 0x070b18
         : worldPreset === 'rain'
           ? 0x02040c
           : worldPreset === 'snow'
             ? 0x04060f
-            : 0x03040a
+            : 0x0a1022
 
   const fogColor =
     worldPreset === 'galaxy'
       ? 0x020012
       : worldPreset === 'sunny'
-        ? 0x070913
+        ? 0x0b1230
         : worldPreset === 'rain'
           ? 0x060b18
           : worldPreset === 'snow'
             ? 0x070b16
             : worldPreset === 'wind'
               ? 0x070b16
-              : 0x070b16
+              : 0x0b1430
 
   const fogDensity =
     worldPreset === 'galaxy'
@@ -63,6 +82,31 @@ export function Background() {
 
   const showSky = worldPreset !== 'galaxy'
   const showStars = worldPreset === 'default' || worldPreset === 'galaxy'
+
+  const domeTop =
+    worldPreset === 'sunny'
+      ? new Color(0x3656a8)
+      : worldPreset === 'rain'
+        ? new Color(0x0b2248)
+        : worldPreset === 'snow'
+          ? new Color(0x1b2e52)
+          : worldPreset === 'galaxy'
+            ? new Color(0x180a46)
+            : new Color(0x2a4aa1)
+
+  const domeBottom =
+    worldPreset === 'sunny'
+      ? new Color(0x070814)
+      : worldPreset === 'rain'
+        ? new Color(0x02030a)
+        : worldPreset === 'snow'
+          ? new Color(0x02030a)
+          : worldPreset === 'galaxy'
+            ? new Color(0x030012)
+            : new Color(0x02030a)
+
+  const domeSegments = quality === 'high' ? 56 : 40
+  const domeGeo = buildDomeGeometry(190, domeSegments, domeTop, domeBottom)
 
   useEffect(() => {
     gl.setClearColor(clearColor, 1)
@@ -132,31 +176,8 @@ export function Background() {
       ) : null}
 
       {quality !== 'low' ? (
-        <mesh position={[0, -95, -145]}>
-          <sphereGeometry args={[140, quality === 'high' ? 64 : 40, quality === 'high' ? 64 : 40]} />
-          <meshStandardMaterial
-            color={
-              worldPreset === 'sunny'
-                ? 0x0a0d1a
-                : worldPreset === 'snow'
-                  ? 0x080c18
-                  : worldPreset === 'galaxy'
-                    ? 0x050210
-                    : 0x060816
-            }
-            roughness={1}
-            metalness={0}
-            emissive={
-              worldPreset === 'galaxy'
-                ? 0x1a0a66
-                : worldPreset === 'sunny'
-                  ? 0x0c1a34
-                  : worldPreset === 'rain'
-                    ? 0x030716
-                    : 0x02030a
-            }
-            emissiveIntensity={worldPreset === 'galaxy' ? 0.85 : 0.65}
-          />
+        <mesh position={[0, 0, 0]} geometry={domeGeo}>
+          <meshBasicMaterial vertexColors side={BackSide} toneMapped={false} fog={false} depthWrite={false} />
         </mesh>
       ) : null}
 

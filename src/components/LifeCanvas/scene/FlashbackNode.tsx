@@ -25,6 +25,7 @@ export type FlashbackNodeProps = {
   isReferenced: boolean
   isHighlighted: boolean
   onSelect: () => void
+  onNavigate?: () => void
 }
 
 type MaterialSlot = {
@@ -65,9 +66,11 @@ export function FlashbackNode({
   isActive,
   isReferenced,
   isHighlighted,
-  onSelect
+  onSelect,
+  onNavigate
 }: FlashbackNodeProps) {
   const reducedMotion = useLifeCanvasStore((s) => s.ui.reducedMotion)
+  const logDebug = useLifeCanvasStore((s) => s.logDebug)
 
   const groupRef = useRef<Group>(null)
   const frontMeshRef = useRef<Mesh>(null)
@@ -78,6 +81,9 @@ export function FlashbackNode({
   const slotB = useRef<MaterialSlot>({ mat: null, url: null, tex: null })
   const frontSlot = useRef<'a' | 'b'>('a')
   const crossfadeTween = useRef<gsap.core.Tween | null>(null)
+
+  const clickTimeoutRef = useRef<number | null>(null)
+  const clickCountRef = useRef(0)
 
   const tone = getStateTone(flashback.image_state)
 
@@ -118,6 +124,11 @@ export function FlashbackNode({
     return () => {
       crossfadeTween.current?.kill()
 
+      if (clickTimeoutRef.current) {
+        window.clearTimeout(clickTimeoutRef.current)
+        clickTimeoutRef.current = null
+      }
+
       const urls = [a.url, b.url].filter(Boolean) as string[]
       for (const url of urls) releaseTexture(url)
 
@@ -133,6 +144,32 @@ export function FlashbackNode({
       }
     }
   }, [tone])
+
+  const handleNodeClick = (e: { stopPropagation: () => void }) => {
+    e.stopPropagation()
+
+    clickCountRef.current += 1
+    const id = flashback.flashback_id
+
+    if (clickCountRef.current === 1) {
+      clickTimeoutRef.current = window.setTimeout(() => {
+        clickTimeoutRef.current = null
+        clickCountRef.current = 0
+        logDebug('node_click', { flashback_id: id })
+        onSelect()
+      }, 220)
+      return
+    }
+
+    if (clickTimeoutRef.current) {
+      window.clearTimeout(clickTimeoutRef.current)
+      clickTimeoutRef.current = null
+    }
+
+    clickCountRef.current = 0
+    logDebug('node_double_click', { flashback_id: id })
+    onNavigate?.()
+  }
 
   useEffect(() => {
     const a = slotA.current.mat
@@ -307,10 +344,7 @@ export function FlashbackNode({
 
       <mesh
         ref={backMeshRef}
-        onClick={(e) => {
-          e.stopPropagation()
-          onSelect()
-        }}
+        onClick={handleNodeClick}
         onPointerDown={(e) => e.stopPropagation()}
       >
         <circleGeometry args={[1.32, 54]} />
@@ -318,10 +352,7 @@ export function FlashbackNode({
 
       <mesh
         ref={frontMeshRef}
-        onClick={(e) => {
-          e.stopPropagation()
-          onSelect()
-        }}
+        onClick={handleNodeClick}
         onPointerDown={(e) => e.stopPropagation()}
       >
         <circleGeometry args={[1.32, 54]} />
