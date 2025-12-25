@@ -16,14 +16,21 @@ export function PostFX() {
   const quality = useLifeCanvasStore((s) => s.ui.qualityTier)
   const reducedMotion = useLifeCanvasStore((s) => s.ui.reducedMotion)
   const peripheralVision = useLifeCanvasStore((s) => s.ui.peripheralVision)
+  const worldPreset = useLifeCanvasStore((s) => s.ui.worldPreset)
 
   if (quality === 'low') return null
 
   const multisampling = quality === 'high' ? 4 : 0
-  const bloomIntensity = quality === 'high' ? 0.34 : 0.22
-  const bloomThreshold = quality === 'high' ? 0.52 : 0.46
+  const bloomBase = quality === 'high' ? 0.34 : 0.22
+  const bloomIntensity =
+    bloomBase * (worldPreset === 'galaxy' ? 1.25 : worldPreset === 'sunny' ? 1.15 : worldPreset === 'rain' ? 0.95 : 1.05)
+
+  const bloomThresholdBase = quality === 'high' ? 0.52 : 0.46
+  const bloomThreshold =
+    bloomThresholdBase + (worldPreset === 'galaxy' ? -0.07 : worldPreset === 'sunny' ? -0.03 : worldPreset === 'rain' ? 0.02 : 0)
   const noiseOpacity = quality === 'high' ? 0.05 : 0.035
-  const vignetteDarkness = quality === 'high' ? 0.74 : 0.7
+  const vignetteBase = quality === 'high' ? 0.74 : 0.7
+  const vignetteDarkness = vignetteBase + (worldPreset === 'galaxy' ? 0.05 : worldPreset === 'sunny' ? -0.02 : 0)
 
   const pvSamples = quality === 'high' ? 14 : 10
   const pvEnabled = !reducedMotion && peripheralVision.enabled

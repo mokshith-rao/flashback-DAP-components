@@ -7,6 +7,7 @@ import { useLifeCanvasStore } from '@/store/lifeCanvasStore'
 export function Particles() {
   const quality = useLifeCanvasStore((s) => s.ui.qualityTier)
   const reducedMotion = useLifeCanvasStore((s) => s.ui.reducedMotion)
+  const worldPreset = useLifeCanvasStore((s) => s.ui.worldPreset)
 
   const pointsRef = useRef<Points>(null)
 
@@ -48,6 +49,7 @@ export function Particles() {
   })
 
   if (quality === 'low') return null
+  if (worldPreset === 'sunny' || worldPreset === 'rain') return null
 
   return <points ref={pointsRef} geometry={geometry} material={material} />
 }
