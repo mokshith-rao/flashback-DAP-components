@@ -488,8 +488,9 @@ function HdriSceneBackground({ texture, intensityFn }: { texture: any; intensity
     const intensity = intensityFn()
     // backgroundIntensity/environmentIntensity exist in newer three versions;
     // if they are missing, this is a no-op.
+    const envBoost = 1.25
     ;(scene as any).backgroundIntensity = intensity
-    ;(scene as any).environmentIntensity = intensity
+    ;(scene as any).environmentIntensity = intensity * envBoost
   })
 
   return null
@@ -500,6 +501,8 @@ export function Background() {
   const quality = useLifeCanvasStore((s) => s.ui.qualityTier)
   const reducedMotion = useLifeCanvasStore((s) => s.ui.reducedMotion)
   const worldPreset = useLifeCanvasStore((s) => s.ui.worldPreset)
+
+  const glintLightRef = useRef<any>(null)
 
   const sunnyHdri = useLoader(EXRLoader, HDRI_BY_PRESET.sunny as string)
   const rainHdri = useLoader(EXRLoader, HDRI_BY_PRESET.rain as string)
@@ -606,6 +609,19 @@ export function Background() {
       fog.color.setHex(getFogColor(preset))
       fog.density = getFogDensity(preset, quality)
     }
+
+    const glint = glintLightRef.current
+    if (glint) {
+      if (reducedMotion) {
+        glint.position.set(7, 6, 12)
+        glint.intensity = 0
+      } else {
+        const t = performance.now() * 0.00025
+        const r = worldPreset === 'galaxy' ? 12 : 10
+        glint.position.set(Math.cos(t) * r, 5.5 + Math.sin(t * 0.8) * 1.2, 10 + Math.sin(t) * 2.5)
+        glint.intensity = worldPreset === 'rain' ? 0.22 : worldPreset === 'sunny' ? 0.28 : 0.25
+      }
+    }
   })
 
   return (
@@ -633,6 +649,11 @@ export function Background() {
         intensity={worldPreset === 'sunny' ? 1.25 : worldPreset === 'rain' ? 0.85 : 1.05}
         color={worldPreset === 'sunny' ? 0xfff0d9 : 0xd4e0ff}
       />
+      <directionalLight
+        position={[-8, 5, -9]}
+        intensity={worldPreset === 'sunny' ? 0.35 : worldPreset === 'rain' ? 0.28 : 0.3}
+        color={worldPreset === 'galaxy' ? 0x8f64ff : 0xcfe0ff}
+      />
       <pointLight
         position={[-10, -4, 11]}
         intensity={worldPreset === 'galaxy' ? 0.7 : 0.55}
@@ -643,6 +664,8 @@ export function Background() {
         intensity={worldPreset === 'rain' ? 0.44 : worldPreset === 'galaxy' ? 0.55 : 0.35}
         color={worldPreset === 'galaxy' ? 0x36b7ff : 0x36b7ff}
       />
+
+      <pointLight ref={glintLightRef} position={[7, 6, 12]} intensity={0} color={0xffffff} distance={18} decay={2} />
     </>
   )
 }

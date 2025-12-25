@@ -56,6 +56,8 @@ type WsEvent =
 
 const PORT = 8787
 
+const START_SESSION = String(process.env.MOCK_START_SESSION ?? '').toLowerCase() === 'true'
+
 const EMOTIONS: Emotion[] = ['joy', 'calm', 'sad', 'angry', 'love']
 const IMAGE_STATES: ImageState[] = ['sketch', 'draft', 'final']
 
@@ -171,21 +173,23 @@ wss.on('connection', (ws) => {
     send(ws, { type: 'flashback_created', payload: fb })
   }
 
-  send(ws, {
-    type: 'session_started',
-    payload: {
-      session_id: `mock_${Date.now()}`,
-      active_flashback_id: activeId
-    }
-  })
+  if (START_SESSION) {
+    send(ws, {
+      type: 'session_started',
+      payload: {
+        session_id: `mock_${Date.now()}`,
+        active_flashback_id: activeId
+      }
+    })
 
-  send(ws, {
-    type: 'referenced_flashbacks',
-    payload: {
-      referenced: pickReferenced(5),
-      confidence: 0.84
-    }
-  })
+    send(ws, {
+      type: 'referenced_flashbacks',
+      payload: {
+        referenced: pickReferenced(5),
+        confidence: 0.84
+      }
+    })
+  }
 })
 
 const timers: Array<ReturnType<typeof setInterval>> = []
@@ -222,6 +226,7 @@ timers.push(
 
 timers.push(
   setInterval(() => {
+    if (!START_SESSION) return
     broadcast({
       type: 'referenced_flashbacks',
       payload: {
@@ -234,6 +239,7 @@ timers.push(
 
 timers.push(
   setInterval(() => {
+    if (!START_SESSION) return
     const id = sample(flashbacks).flashback_id
     activeId = id
 

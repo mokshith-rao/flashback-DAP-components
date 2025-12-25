@@ -25,7 +25,7 @@ export type FocusRequest = {
 export type SoftReframeRequest = {
   flashback_ids: string[]
   nonce: number
-  reason: 'references' | 'people'
+  reason: 'references' | 'people' | 'all'
 }
 
 export type LifeCanvasUiState = {
@@ -126,6 +126,9 @@ export const useLifeCanvasStore = create<LifeCanvasState>((set, get) => {
   const autoQuality = detectQualityTier(isMobile)
   const maxLogs = 80
 
+  let lastFocusKey: string | null = null
+  let lastFocusAt = 0
+
   return {
     wsUrl: undefined,
     connection: { status: 'idle' },
@@ -161,11 +164,28 @@ export const useLifeCanvasStore = create<LifeCanvasState>((set, get) => {
 
     setConnection: (connection) => set({ connection }),
 
-    setSession: (session) => set({ session }),
+    setSession: (session) =>
+      set((state) => ({
+        session,
+        referencedFlashbackIds: [],
+        ui: {
+          ...state.ui,
+          focusRequest: null,
+          softReframeRequest: null
+        }
+      })),
 
     setLayoutById: (layoutById) => set({ layoutById }),
 
     requestFocus: (flashback_id, reason = 'focus') => {
+      if (get().session === null && reason !== 'focus') return
+
+      const now = Date.now()
+      const key = `${flashback_id}:${reason}`
+      if (lastFocusKey === key && now - lastFocusAt < 250) return
+      lastFocusKey = key
+      lastFocusAt = now
+
       const nonce = (get().ui.focusRequest?.nonce ?? 0) + 1
       set((state) => ({
         ui: {
@@ -181,6 +201,7 @@ export const useLifeCanvasStore = create<LifeCanvasState>((set, get) => {
     },
 
     requestSoftReframe: (flashback_ids, reason = 'references') => {
+      if (get().session === null) return
       const nonce = (get().ui.softReframeRequest?.nonce ?? 0) + 1
       set((state) => ({
         ui: {
@@ -249,7 +270,15 @@ export const useLifeCanvasStore = create<LifeCanvasState>((set, get) => {
     toggleDevSession: () => {
       const current = get().session
       if (current) {
-        set({ session: null, referencedFlashbackIds: [] })
+        set((state) => ({
+          session: null,
+          referencedFlashbackIds: [],
+          ui: {
+            ...state.ui,
+            focusRequest: null,
+            softReframeRequest: null
+          }
+        }))
         get().logDebug('dev_session_end')
         return
       }
@@ -355,6 +384,7 @@ export const useLifeCanvasStore = create<LifeCanvasState>((set, get) => {
       }
 
       if (event.type === 'navigate_request') {
+        if (!get().session) return
         get().requestFocus(event.payload.flashback_id, 'navigate')
         return
       }

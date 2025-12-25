@@ -1,5 +1,5 @@
 import { Canvas } from '@react-three/fiber'
-import { Suspense } from 'react'
+import { Suspense, useEffect, useMemo } from 'react'
 
 import { LightRays } from '@/components/LightRays/LightRays'
 import { Background } from '@/components/LifeCanvas/scene/Background'
@@ -14,12 +14,37 @@ export function LifeCanvas() {
   const quality = useLifeCanvasStore((s) => s.ui.qualityTier)
   const reducedMotion = useLifeCanvasStore((s) => s.ui.reducedMotion)
   const worldPreset = useLifeCanvasStore((s) => s.ui.worldPreset)
+  const peripheralVisionEnabled = useLifeCanvasStore((s) => s.ui.peripheralVision.enabled)
+
+  const flashbackIds = useLifeCanvasStore((s) => Object.keys(s.flashbacksById))
+  const requestSoftReframe = useLifeCanvasStore((s) => s.requestSoftReframe)
+
+  const hasFlashbacks = flashbackIds.length > 0
+  const canShowAll = useMemo(() => hasFlashbacks && quality !== 'low', [hasFlashbacks, quality])
+
+  useEffect(() => {
+    if (!canShowAll) return
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (!e.ctrlKey && !e.metaKey) return
+      const key = e.key.toLowerCase()
+      if (key !== 'a') return
+
+      e.preventDefault()
+      requestSoftReframe(flashbackIds, 'all')
+    }
+
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [canShowAll, flashbackIds, requestSoftReframe])
+
+  const pvRequested = !reducedMotion && peripheralVisionEnabled
 
   return (
     <div className="absolute inset-0" role="application" aria-label="LifeCanvas">
       <Canvas
-        dpr={quality === 'low' ? 1 : [1, 2]}
-        gl={{ antialias: quality !== 'low', powerPreference: 'high-performance', alpha: true }}
+        dpr={quality === 'low' ? 1 : pvRequested ? [1, 1.35] : [1, 2]}
+        gl={{ antialias: quality !== 'low' && !pvRequested, powerPreference: 'high-performance', alpha: true }}
         camera={{ position: [0, 0, 12], fov: 45, near: 0.1, far: 1200 }}
       >
         <Suspense fallback={null}>
@@ -31,6 +56,20 @@ export function LifeCanvas() {
           <PostFX />
         </Suspense>
       </Canvas>
+
+      {canShowAll ? (
+        <div className="absolute bottom-3 right-3 z-20">
+          <button
+            className="rounded-full border border-white/15 bg-[rgba(12,18,32,0.65)] px-3 py-2 text-xs text-white/90 backdrop-blur-md transition-colors hover:bg-[rgba(12,18,32,0.78)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/25"
+            type="button"
+            onClick={() => requestSoftReframe(flashbackIds, 'all')}
+            aria-label="Show all flashbacks"
+            title="Show all flashbacks (Ctrl/Cmd + A)"
+          >
+            Show all
+          </button>
+        </div>
+      ) : null}
 
       {quality !== 'low' && !reducedMotion ? (
         <div className="absolute inset-0 pointer-events-none z-[1] mix-blend-screen opacity-35">

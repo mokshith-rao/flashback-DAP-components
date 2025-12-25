@@ -169,8 +169,16 @@ export function SceneManager() {
             isActive={isActive}
             isReferenced={isReferenced}
             isHighlighted={isHighlighted}
-            onSelect={() => requestFocus(id, 'focus')}
-            onNavigate={() => requestFocus(id, 'navigate')}
+            onSelect={() => {
+              requestFocus(id, 'focus')
+            }}
+            onNavigate={() => {
+              if (isBrowseMode) {
+                requestFocus(id, 'focus')
+                return
+              }
+              requestFocus(id, 'navigate')
+            }}
           />
         )
       })}

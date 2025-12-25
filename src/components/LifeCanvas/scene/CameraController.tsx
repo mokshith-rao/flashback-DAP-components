@@ -6,6 +6,10 @@ import { useFrame, useThree } from '@react-three/fiber'
 
 import { useLifeCanvasStore } from '@/store/lifeCanvasStore'
 
+function clamp(v: number, min: number, max: number) {
+  return Math.min(max, Math.max(min, v))
+}
+
 function computeDistanceForRadius(radius: number, fovDeg: number) {
   const fov = (fovDeg * Math.PI) / 180
   const half = fov / 2
@@ -24,6 +28,7 @@ export function CameraController() {
   const focusReason = useLifeCanvasStore((s) => s.ui.focusRequest?.reason)
   const reframeFlashbackIds = useLifeCanvasStore((s) => s.ui.softReframeRequest?.flashback_ids)
   const reframeNonce = useLifeCanvasStore((s) => s.ui.softReframeRequest?.nonce)
+  const reframeReason = useLifeCanvasStore((s) => s.ui.softReframeRequest?.reason)
   const layoutById = useLifeCanvasStore((s) => s.layoutById)
   const logDebug = useLifeCanvasStore((s) => s.logDebug)
 
@@ -32,10 +37,20 @@ export function CameraController() {
   const activeTween = useRef<gsap.core.Tween | null>(null)
   const cameraTween = useRef<gsap.core.Tween | null>(null)
 
+  const targetPlaneZ = 0
+
   const handledFocus = useRef<{ nonce: number; hadLayout: boolean } | null>(null)
   const handledReframe = useRef<number | null>(null)
   const lastFocusAt = useRef<number>(0)
   const lastFocusReason = useRef<'focus' | 'navigate'>('focus')
+
+  const minDistance = useRef(2.75)
+  const maxDistance = useRef(160)
+  const desiredDistance = useRef<number | null>(null)
+  const userInputAt = useRef(0)
+
+  const pointers = useRef(new Map<number, { x: number; y: number; type: string }>())
+  const pinch = useRef({ active: false, startDist: 0, startDistance: 0 })
 
   const isPanning = useRef(false)
   const panPointerId = useRef<number | null>(null)
@@ -50,7 +65,32 @@ export function CameraController() {
   const baseEase = useMemo(() => (reducedMotion ? 'none' : 'power3.out'), [reducedMotion])
 
   useEffect(() => {
+    if (!isBrowseMode) return
+
+    activeTween.current?.kill()
+    cameraTween.current?.kill()
+
+    isPanning.current = false
+    panPointerId.current = null
+    panStarted.current = false
+
+    pointers.current.clear()
+    pinch.current.active = false
+
+    target.current.set(0, 0, targetPlaneZ)
+    desiredDistance.current = 12
+    camera.position.set(0, 0, targetPlaneZ + 12)
     idleBase.current.copy(camera.position)
+  }, [camera.position, isBrowseMode])
+
+  useEffect(() => {
+    idleBase.current.copy(camera.position)
+
+    target.current.z = targetPlaneZ
+
+    if (desiredDistance.current === null) {
+      desiredDistance.current = Math.max(0.1, Math.abs(camera.position.z - target.current.z))
+    }
 
     return () => {
       activeTween.current?.kill()
@@ -59,21 +99,41 @@ export function CameraController() {
   }, [camera.position])
 
   useEffect(() => {
-    if (!isBrowseMode) return
-
     const canvas = gl.domElement
 
-    const onPointerDown = (event: PointerEvent) => {
-      if (event.button !== 0) return
+    const onWheel = (event: WheelEvent) => {
+      if (isBrowseMode) return
+      if (isPanning.current) return
+      if (desiredDistance.current === null) {
+        desiredDistance.current = Math.max(0.1, Math.abs(camera.position.z - target.current.z))
+      }
 
-      panPointerId.current = event.pointerId
-      panStartClient.current = { x: event.clientX, y: event.clientY }
-      panNowClient.current = { x: event.clientX, y: event.clientY }
-      panStartCamera.current.copy(camera.position)
-      panStartTarget.current.copy(target.current)
-      panStarted.current = false
-      isPanning.current = true
+      const cur = desiredDistance.current
+      const delta = event.deltaY
 
+      if (Math.abs(delta) < 0.01) return
+      event.preventDefault()
+
+      activeTween.current?.kill()
+      cameraTween.current?.kill()
+
+      const zoomFactor = Math.exp(delta * 0.0012)
+      desiredDistance.current = clamp(cur * zoomFactor, minDistance.current, maxDistance.current)
+      userInputAt.current = Date.now()
+      idleBase.current.copy(camera.position)
+    }
+
+    canvas.addEventListener('wheel', onWheel, { passive: false })
+
+    return () => {
+      canvas.removeEventListener('wheel', onWheel)
+    }
+  }, [camera, gl, isBrowseMode])
+
+  useEffect(() => {
+    const canvas = gl.domElement
+
+    const updateRect = () => {
       const rect = canvas.getBoundingClientRect()
       panRect.current = { w: Math.max(1, rect.width), h: Math.max(1, rect.height) }
 
@@ -85,6 +145,66 @@ export function CameraController() {
       const worldH = 2 * d * Math.tan(fovRad / 2)
       const worldW = worldH * aspect
       panWorld.current = { w: worldW, h: worldH }
+    }
+
+    const pinchDistance = () => {
+      const it = pointers.current.values()
+      const a = it.next().value as { x: number; y: number; type: string } | undefined
+      const b = it.next().value as { x: number; y: number; type: string } | undefined
+      if (!a || !b) return 0
+      const dx = a.x - b.x
+      const dy = a.y - b.y
+      return Math.sqrt(dx * dx + dy * dy)
+    }
+
+    const onPointerDown = (event: PointerEvent) => {
+      pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY, type: event.pointerType })
+
+      const isTouch = event.pointerType === 'touch'
+      const canStartPan =
+        isBrowseMode &&
+        !cameraTween.current?.isActive() &&
+        !activeTween.current?.isActive() &&
+        (!isTouch ? event.button === 0 : pointers.current.size === 1)
+
+      if (!isBrowseMode && isTouch && pointers.current.size >= 2) {
+        activeTween.current?.kill()
+        cameraTween.current?.kill()
+        pinch.current.active = true
+        pinch.current.startDist = pinchDistance()
+        pinch.current.startDistance = desiredDistance.current ?? Math.max(0.1, Math.abs(camera.position.z - target.current.z))
+        desiredDistance.current = pinch.current.startDistance
+
+        panPointerId.current = null
+        isPanning.current = false
+        panStarted.current = false
+
+        try {
+          canvas.setPointerCapture(event.pointerId)
+        } catch {
+          // noop
+        }
+        return
+      }
+
+      if (!canStartPan) {
+        try {
+          canvas.setPointerCapture(event.pointerId)
+        } catch {
+          // noop
+        }
+        return
+      }
+
+      panPointerId.current = event.pointerId
+      panStartClient.current = { x: event.clientX, y: event.clientY }
+      panNowClient.current = { x: event.clientX, y: event.clientY }
+      panStartCamera.current.copy(camera.position)
+      panStartTarget.current.copy(target.current)
+      panStarted.current = false
+      isPanning.current = true
+
+      updateRect()
 
       try {
         canvas.setPointerCapture(event.pointerId)
@@ -94,6 +214,24 @@ export function CameraController() {
     }
 
     const onPointerMove = (event: PointerEvent) => {
+      const existing = pointers.current.get(event.pointerId)
+      if (existing) {
+        pointers.current.set(event.pointerId, { ...existing, x: event.clientX, y: event.clientY })
+      }
+
+      if (pinch.current.active && pointers.current.size >= 2) {
+        if (desiredDistance.current === null) {
+          desiredDistance.current = Math.max(0.1, Math.abs(camera.position.z - target.current.z))
+        }
+
+        const d0 = Math.max(1, pinch.current.startDist)
+        const d1 = Math.max(1, pinchDistance())
+        const scale = d0 / d1
+        desiredDistance.current = clamp(pinch.current.startDistance * scale, minDistance.current, maxDistance.current)
+        userInputAt.current = Date.now()
+        return
+      }
+
       if (!isPanning.current) return
       if (panPointerId.current === null || event.pointerId !== panPointerId.current) return
 
@@ -108,11 +246,26 @@ export function CameraController() {
         panStarted.current = true
         activeTween.current?.kill()
         cameraTween.current?.kill()
+        userInputAt.current = Date.now()
+
+        panStartClient.current = { x: event.clientX, y: event.clientY }
+        panNowClient.current = { x: event.clientX, y: event.clientY }
+        panStartCamera.current.copy(camera.position)
+        panStartTarget.current.copy(target.current)
+        updateRect()
         logDebug('browse_pan_start')
       }
     }
 
     const onPointerUp = (event: PointerEvent) => {
+      pointers.current.delete(event.pointerId)
+
+      if (pinch.current.active) {
+        if (pointers.current.size < 2) {
+          pinch.current.active = false
+        }
+      }
+
       if (panPointerId.current === null || event.pointerId !== panPointerId.current) return
 
       if (panStarted.current) {
@@ -134,6 +287,14 @@ export function CameraController() {
     }
 
     const onPointerCancel = (event: PointerEvent) => {
+      pointers.current.delete(event.pointerId)
+
+      if (pinch.current.active) {
+        if (pointers.current.size < 2) {
+          pinch.current.active = false
+        }
+      }
+
       if (panPointerId.current === null || event.pointerId !== panPointerId.current) return
       panPointerId.current = null
       isPanning.current = false
@@ -154,8 +315,11 @@ export function CameraController() {
       panPointerId.current = null
       isPanning.current = false
       panStarted.current = false
+
+      pointers.current.clear()
+      pinch.current.active = false
     }
-  }, [camera, gl, isBrowseMode])
+  }, [camera, gl, isBrowseMode, logDebug])
 
   useEffect(() => {
     if (!focusFlashbackId || focusNonce === undefined) return
@@ -166,15 +330,23 @@ export function CameraController() {
 
     if (prev && prev.nonce === focusNonce && (prev.hadLayout || !hadLayout)) return
     handledFocus.current = { nonce: focusNonce, hadLayout }
-    const center = new Vector3(layout?.x ?? 0, layout?.y ?? 0, layout?.z ?? 0)
+    const center = new Vector3(layout?.x ?? 0, layout?.y ?? 0, targetPlaneZ)
 
     const scale = layout?.scale ?? 1
     const distance = 7.5 - Math.min(1.4, Math.max(0, scale - 0.8)) * 1.8
 
-    const dest = new Vector3(center.x, center.y, center.z + distance)
+    const dest = new Vector3(center.x, center.y, targetPlaneZ + distance)
+
+    desiredDistance.current = Math.max(minDistance.current, distance)
 
     activeTween.current?.kill()
     cameraTween.current?.kill()
+
+    panPointerId.current = null
+    isPanning.current = false
+    panStarted.current = false
+    pointers.current.clear()
+    pinch.current.active = false
 
     lastFocusAt.current = Date.now()
     lastFocusReason.current = focusReason ?? 'focus'
@@ -192,7 +364,7 @@ export function CameraController() {
     const proxy = {
       cx: target.current.x,
       cy: target.current.y,
-      cz: target.current.z
+      cz: targetPlaneZ
     }
 
     cameraTween.current = gsap.to(camera.position, {
@@ -202,6 +374,7 @@ export function CameraController() {
       duration: 1.25,
       ease: baseEase,
       onComplete: () => {
+        desiredDistance.current = Math.max(0.1, Math.abs(camera.position.z - target.current.z))
         idleBase.current.copy(camera.position)
         logDebug('camera_focus_end', { flashback_id: focusFlashbackId })
       }
@@ -210,43 +383,46 @@ export function CameraController() {
     activeTween.current = gsap.to(proxy, {
       cx: center.x,
       cy: center.y,
-      cz: center.z,
+      cz: targetPlaneZ,
       duration: 1.05,
       ease: baseEase,
       onUpdate: () => {
-        target.current.set(proxy.cx, proxy.cy, proxy.cz)
+        target.current.set(proxy.cx, proxy.cy, targetPlaneZ)
       }
     })
   }, [baseEase, camera.position, focusFlashbackId, focusNonce, focusReason, layoutById, logDebug, reducedMotion])
 
   useEffect(() => {
     if (!reframeFlashbackIds || reframeFlashbackIds.length === 0 || reframeNonce === undefined) return
+    if (isBrowseMode) return
 
     if (handledReframe.current === reframeNonce) return
     handledReframe.current = reframeNonce
 
-    const recentMs = Date.now() - lastFocusAt.current
-    if (lastFocusReason.current === 'navigate' && recentMs < 900) {
-      logDebug('camera_reframe_skip_recent_navigate', { recentMs, flashback_ids: reframeFlashbackIds })
-      return
-    }
+    if (reframeReason !== 'all') {
+      const recentMs = Date.now() - lastFocusAt.current
+      if (lastFocusReason.current === 'navigate' && recentMs < 900) {
+        logDebug('camera_reframe_skip_recent_navigate', { recentMs, flashback_ids: reframeFlashbackIds })
+        return
+      }
 
-    if (
-      lastFocusReason.current === 'navigate' &&
-      focusFlashbackId &&
-      !reframeFlashbackIds.includes(focusFlashbackId)
-    ) {
-      logDebug('camera_reframe_skip_not_includes_focus', {
-        focus_flashback_id: focusFlashbackId,
-        flashback_ids: reframeFlashbackIds
-      })
-      return
+      if (
+        lastFocusReason.current === 'navigate' &&
+        focusFlashbackId &&
+        !reframeFlashbackIds.includes(focusFlashbackId)
+      ) {
+        logDebug('camera_reframe_skip_not_includes_focus', {
+          focus_flashback_id: focusFlashbackId,
+          flashback_ids: reframeFlashbackIds
+        })
+        return
+      }
     }
 
     const pts = reframeFlashbackIds
       .map((id) => layoutById[id])
       .filter(Boolean)
-      .map((l) => new Vector3(l!.x, l!.y, l!.z))
+      .map((l) => new Vector3(l!.x, l!.y, targetPlaneZ))
 
     if (pts.length === 0) return
 
@@ -260,16 +436,18 @@ export function CameraController() {
     radius = radius + 1.2
 
     const dist = computeDistanceForRadius(radius, cameraFov) * 0.9
-    const dest = new Vector3(center.x, center.y, center.z + dist)
+    const dest = new Vector3(center.x, center.y, targetPlaneZ + dist)
+
+    desiredDistance.current = clamp(dist, minDistance.current, maxDistance.current)
 
     activeTween.current?.kill()
     cameraTween.current?.kill()
 
-    logDebug('camera_reframe_start', { flashback_ids: reframeFlashbackIds })
+    logDebug('camera_reframe_start', { flashback_ids: reframeFlashbackIds, reason: reframeReason })
 
     if (reducedMotion) {
       camera.position.copy(dest)
-      target.current.copy(center)
+      target.current.set(center.x, center.y, targetPlaneZ)
       idleBase.current.copy(dest)
       logDebug('camera_reframe_end', { reducedMotion: true })
       return
@@ -278,7 +456,7 @@ export function CameraController() {
     const proxy = {
       cx: target.current.x,
       cy: target.current.y,
-      cz: target.current.z
+      cz: targetPlaneZ
     }
 
     cameraTween.current = gsap.to(camera.position, {
@@ -288,6 +466,7 @@ export function CameraController() {
       duration: 1.35,
       ease: baseEase,
       onComplete: () => {
+        desiredDistance.current = Math.max(0.1, Math.abs(camera.position.z - target.current.z))
         idleBase.current.copy(camera.position)
         logDebug('camera_reframe_end')
       }
@@ -296,11 +475,11 @@ export function CameraController() {
     activeTween.current = gsap.to(proxy, {
       cx: center.x,
       cy: center.y,
-      cz: center.z,
+      cz: targetPlaneZ,
       duration: 1.15,
       ease: baseEase,
       onUpdate: () => {
-        target.current.set(proxy.cx, proxy.cy, proxy.cz)
+        target.current.set(proxy.cx, proxy.cy, targetPlaneZ)
       }
     })
   }, [
@@ -308,10 +487,12 @@ export function CameraController() {
     camera.position,
     cameraFov,
     focusFlashbackId,
+    isBrowseMode,
     layoutById,
     logDebug,
     reducedMotion,
     reframeNonce,
+    reframeReason,
     reframeFlashbackIds
   ])
 
@@ -320,12 +501,36 @@ export function CameraController() {
       const dx = panNowClient.current.x - panStartClient.current.x
       const dy = panNowClient.current.y - panStartClient.current.y
 
+      const cam = camera as PerspectiveCamera
+      const aspect = panRect.current.w / panRect.current.h
+      const fovRad = (cam.fov * Math.PI) / 180
+      const planeZ = panStartTarget.current.z
+      const d = Math.abs(panStartCamera.current.z - planeZ)
+      const worldH = 2 * d * Math.tan(fovRad / 2)
+      const worldW = worldH * aspect
+      panWorld.current = { w: worldW, h: worldH }
+
       const wx = (-dx / panRect.current.w) * panWorld.current.w
       const wy = (dy / panRect.current.h) * panWorld.current.h
 
       camera.position.set(panStartCamera.current.x + wx, panStartCamera.current.y + wy, panStartCamera.current.z)
-      target.current.set(panStartTarget.current.x + wx, panStartTarget.current.y + wy, panStartTarget.current.z)
+      target.current.set(panStartTarget.current.x + wx, panStartTarget.current.y + wy, targetPlaneZ)
       idleBase.current.copy(camera.position)
+    }
+
+    if (isBrowseMode && !cameraTween.current?.isActive() && !activeTween.current?.isActive()) {
+      desiredDistance.current = Math.max(0.1, Math.abs(camera.position.z - target.current.z))
+    }
+
+    if (!cameraTween.current?.isActive() && !activeTween.current?.isActive() && desiredDistance.current !== null) {
+      const desiredZ = targetPlaneZ + desiredDistance.current
+      const zDelta = desiredZ - camera.position.z
+      if (Math.abs(zDelta) > 0.0005) {
+        const k = reducedMotion ? 999 : 16
+        const alpha = 1 - Math.exp(-k * state.clock.getDelta())
+        camera.position.z = camera.position.z + zDelta * alpha
+        idleBase.current.copy(camera.position)
+      }
     }
 
     if (
@@ -335,10 +540,18 @@ export function CameraController() {
       !cameraTween.current?.isActive() &&
       !activeTween.current?.isActive()
     ) {
+      const now = Date.now()
+      if (now - userInputAt.current < 6000) {
+        camera.up.set(0, 1, 0)
+        camera.lookAt(target.current)
+        camera.rotation.z = 0
+        return
+      }
+
       const t = state.clock.getElapsedTime()
-      camera.position.x = idleBase.current.x + Math.sin(t * 0.12) * 0.28
-      camera.position.y = idleBase.current.y + Math.cos(t * 0.1) * 0.18
-      camera.position.z = idleBase.current.z + Math.sin(t * 0.07) * 0.06
+      camera.position.x = idleBase.current.x + Math.sin(t * 0.12) * 0.16
+      camera.position.y = idleBase.current.y + Math.cos(t * 0.1) * 0.11
+      camera.position.z = idleBase.current.z
     }
 
     camera.up.set(0, 1, 0)

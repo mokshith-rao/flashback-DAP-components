@@ -7,6 +7,7 @@ import {
   Group,
   Mesh,
   MeshBasicMaterial,
+  ShaderMaterial,
   Texture
 } from 'three'
 
@@ -32,6 +33,60 @@ type MaterialSlot = {
   mat: MeshBasicMaterial | null
   url: string | null
   tex: Texture | null
+}
+
+function configureLensMaterial(mat: MeshBasicMaterial) {
+  if ((mat as any).userData?.lensConfigured) return
+
+  ;(mat as any).userData = {
+    ...((mat as any).userData ?? {}),
+    lensConfigured: true,
+    lensShader: null as any
+  }
+
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uLensDistort = { value: 0.24 }
+    shader.uniforms.uChromAb = { value: 0.006 }
+
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <common>',
+      /* glsl */ `
+#include <common>
+uniform float uLensDistort;
+uniform float uChromAb;
+`
+    )
+
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <map_fragment>',
+      /* glsl */ `
+#ifdef USE_MAP
+  vec2 uv = vMapUv;
+
+  vec2 p = uv - vec2(0.5);
+  float r = length(p);
+  float edge = smoothstep(0.18, 0.5, r);
+  float k = uLensDistort * edge;
+  uv = vec2(0.5) + p * (1.0 - k * r * r);
+  vec2 dir = normalize(p + vec2(1e-6));
+  vec2 ca = dir * (uChromAb * edge);
+
+  vec4 tr = texture2D(map, clamp(uv + ca, vec2(0.0), vec2(1.0)));
+  vec4 tg = texture2D(map, clamp(uv, vec2(0.0), vec2(1.0)));
+  vec4 tb = texture2D(map, clamp(uv - ca, vec2(0.0), vec2(1.0)));
+
+  vec4 sampledDiffuseColor = vec4(tr.r, tg.g, tb.b, tg.a);
+  sampledDiffuseColor = mapTexelToLinear(sampledDiffuseColor);
+  diffuseColor *= sampledDiffuseColor;
+#endif
+`
+    )
+
+    ;(mat as any).userData.lensShader = shader
+  }
+
+  mat.customProgramCacheKey = () => 'lens_v1'
+  mat.needsUpdate = true
 }
 
 function applyCoverToSquare(tex: Texture) {
@@ -75,7 +130,6 @@ export function FlashbackNode({
   const groupRef = useRef<Group>(null)
   const frontMeshRef = useRef<Mesh>(null)
   const backMeshRef = useRef<Mesh>(null)
-  const haloMatRef = useRef<MeshBasicMaterial>(null)
 
   const slotA = useRef<MaterialSlot>({ mat: null, url: null, tex: null })
   const slotB = useRef<MaterialSlot>({ mat: null, url: null, tex: null })
@@ -88,6 +142,53 @@ export function FlashbackNode({
   const tone = getStateTone(flashback.image_state)
 
   const glowColor = useMemo(() => new Color(emotionGlow[flashback.emotion]), [flashback.emotion])
+
+  const rimMaterial = useMemo(() => {
+    const baseBoost = (isActive ? 0.18 : 0) + (isHighlighted ? 0.12 : 0) + (isReferenced ? 0.08 : 0)
+    const intensity = 0.32 + baseBoost * 0.55
+    const c = glowColor.clone().lerp(new Color(0xffffff), 0.6)
+
+    const m = new ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      blending: AdditiveBlending,
+      uniforms: {
+        uColor: { value: c },
+        uIntensity: { value: intensity }
+      },
+      vertexShader: `
+varying vec3 vWorldPos;
+varying vec3 vWorldNormal;
+void main() {
+  vec4 wp = modelMatrix * vec4(position, 1.0);
+  vWorldPos = wp.xyz;
+  vWorldNormal = normalize(mat3(modelMatrix) * normal);
+  gl_Position = projectionMatrix * viewMatrix * wp;
+}
+`,
+      fragmentShader: `
+uniform vec3 uColor;
+uniform float uIntensity;
+varying vec3 vWorldPos;
+varying vec3 vWorldNormal;
+void main() {
+  vec3 V = normalize(cameraPosition - vWorldPos);
+  float fres = pow(1.0 - max(dot(normalize(vWorldNormal), V), 0.0), 2.6);
+  float a = fres * uIntensity;
+  gl_FragColor = vec4(uColor * a, a);
+}
+`,
+      toneMapped: false
+    })
+
+    return m
+  }, [glowColor, isActive, isHighlighted, isReferenced])
+
+  useEffect(() => {
+    return () => {
+      rimMaterial.dispose()
+    }
+  }, [rimMaterial])
 
   useEffect(() => {
     const frontMesh = frontMeshRef.current
@@ -102,6 +203,7 @@ export function FlashbackNode({
       transparent: true,
       opacity: 1,
       side: DoubleSide,
+      depthWrite: false,
       fog: false,
       toneMapped: false
     })
@@ -111,6 +213,7 @@ export function FlashbackNode({
       transparent: true,
       opacity: 0,
       side: DoubleSide,
+      depthWrite: false,
       fog: false,
       toneMapped: false
     })
@@ -181,16 +284,29 @@ export function FlashbackNode({
 
     a.color.copy(c)
     b.color.copy(c)
+  }, [flashback.image_state])
 
-    const glow = glowColor
+  const glassParams = useMemo(() => {
+    const baseBoost = (isActive ? 0.18 : 0) + (isHighlighted ? 0.12 : 0) + (isReferenced ? 0.08 : 0)
+    const tint = glowColor.clone().lerp(new Color(0xffffff), 0.72)
 
-    if (haloMatRef.current) {
-      haloMatRef.current.color.copy(glow)
-      const base = 0.12 + flashback.importance * 0.14
-      const boost = (isActive ? 0.18 : 0) + (isHighlighted ? 0.1 : 0) + (isReferenced ? 0.06 : 0)
-      haloMatRef.current.opacity = Math.min(0.46, base + boost)
+    return {
+      opacity: 0.55,
+      envMapIntensity: 1.55 + baseBoost,
+      roughness: 0.06,
+      metalness: 0,
+      transmission: 1,
+      thickness: 0.85,
+      ior: 1.47,
+      clearcoat: 1,
+      clearcoatRoughness: 0.09,
+      iridescence: 0.18 + baseBoost * 0.35,
+      iridescenceIOR: 1.2,
+      color: tint,
+      attenuationColor: tint,
+      attenuationDistance: 1.6
     }
-  }, [flashback.emotion, flashback.image_state, flashback.importance, glowColor, isActive, isHighlighted, isReferenced])
+  }, [glowColor, isActive, isHighlighted, isReferenced])
 
   useEffect(() => {
     const url = flashback.image_url
@@ -330,14 +446,34 @@ export function FlashbackNode({
 
   return (
     <group ref={groupRef}>
-      <mesh position={[0, 0, -0.08]}>
-        <ringGeometry args={[1.38, 1.58, 64]} />
-        <meshBasicMaterial
-          ref={haloMatRef}
-          color={glowColor}
+      <mesh renderOrder={3}>
+        <sphereGeometry args={[1.425, 54, 36]} />
+        <primitive object={rimMaterial} attach="material" />
+      </mesh>
+
+      <mesh
+        onClick={handleNodeClick}
+        onPointerDown={(e) => e.stopPropagation()}
+        renderOrder={2}
+      >
+        <sphereGeometry args={[1.42, 54, 36]} />
+        <meshPhysicalMaterial
           transparent
-          opacity={0.16}
-          blending={AdditiveBlending}
+          opacity={glassParams.opacity}
+          color={glassParams.color}
+          roughness={glassParams.roughness}
+          metalness={glassParams.metalness}
+          transmission={glassParams.transmission}
+          thickness={glassParams.thickness}
+          ior={glassParams.ior}
+          clearcoat={glassParams.clearcoat}
+          clearcoatRoughness={glassParams.clearcoatRoughness}
+          iridescence={glassParams.iridescence}
+          iridescenceIOR={glassParams.iridescenceIOR}
+          attenuationColor={glassParams.attenuationColor}
+          attenuationDistance={glassParams.attenuationDistance}
+          envMapIntensity={glassParams.envMapIntensity}
+          specularIntensity={1}
           depthWrite={false}
         />
       </mesh>
@@ -346,16 +482,18 @@ export function FlashbackNode({
         ref={backMeshRef}
         onClick={handleNodeClick}
         onPointerDown={(e) => e.stopPropagation()}
+        renderOrder={1}
       >
-        <circleGeometry args={[1.32, 54]} />
+        <sphereGeometry args={[1.33, 54, 36]} />
       </mesh>
 
       <mesh
         ref={frontMeshRef}
         onClick={handleNodeClick}
         onPointerDown={(e) => e.stopPropagation()}
+        renderOrder={1}
       >
-        <circleGeometry args={[1.32, 54]} />
+        <sphereGeometry args={[1.33, 54, 36]} />
       </mesh>
     </group>
   )
