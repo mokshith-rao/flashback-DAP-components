@@ -103,6 +103,40 @@ export function SceneManager() {
     }))
   }, [flashbacksById])
 
+  const browseSortedNodes = useMemo(() => {
+    if (!isBrowseMode) return [] as Array<{ id: string; importance: number }>
+    return [...nodes].sort((a, b) => a.id.localeCompare(b.id))
+  }, [isBrowseMode, nodes])
+
+  const browseBaseLayout = useMemo(() => {
+    if (!isBrowseMode) return {} as Record<string, NodeLayout>
+    const coords = buildHexSpiral(browseSortedNodes.length)
+
+    const size = 2.1
+    const layout: Record<string, NodeLayout> = {}
+
+    for (let i = 0; i < browseSortedNodes.length; i += 1) {
+      const n = browseSortedNodes[i]
+      const c = coords[i]
+
+      const x = size * SQRT3 * (c.q + c.r / 2)
+      const y = size * 1.5 * c.r
+      const scale = 0.74 + n.importance * 0.22
+
+      layout[n.id] = {
+        x,
+        y,
+        z: -c.ring * 0.12,
+        scale,
+        rotation: 0,
+        clusterKey: 'browse',
+        ring: c.ring
+      }
+    }
+
+    return layout
+  }, [browseSortedNodes, isBrowseMode])
+
   useEffect(() => {
     const worker = new Worker(new URL('../../../layout/layoutWorker.ts', import.meta.url), {
       type: 'module'
@@ -130,7 +164,21 @@ export function SceneManager() {
     }
 
     if (isBrowseMode) {
-      setLayoutById(computeBrowseLayout(nodes, layoutActiveId))
+      if (!layoutActiveId || !browseBaseLayout[layoutActiveId]) {
+        setLayoutById(browseBaseLayout)
+        return
+      }
+
+      const base = browseBaseLayout[layoutActiveId]
+      const bump = 0.22
+      const scale = Math.min(1.15, (base.scale ?? 1) + bump)
+      setLayoutById({
+        ...browseBaseLayout,
+        [layoutActiveId]: {
+          ...base,
+          scale
+        }
+      })
       return
     }
 
@@ -151,7 +199,7 @@ export function SceneManager() {
     }
 
     w.postMessage(msg)
-  }, [isBrowseMode, layoutActiveId, nodes, referencedIds, setLayoutById])
+  }, [browseBaseLayout, isBrowseMode, layoutActiveId, nodes, referencedIds, setLayoutById])
 
   return (
     <group>

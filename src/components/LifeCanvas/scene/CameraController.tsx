@@ -135,7 +135,8 @@ export function CameraController() {
 
     const updateRect = () => {
       const rect = canvas.getBoundingClientRect()
-      panRect.current = { w: Math.max(1, rect.width), h: Math.max(1, rect.height) }
+      panRect.current.w = Math.max(1, rect.width)
+      panRect.current.h = Math.max(1, rect.height)
 
       const cam = camera as PerspectiveCamera
       const aspect = panRect.current.w / panRect.current.h
@@ -144,7 +145,8 @@ export function CameraController() {
       const d = Math.abs(panStartCamera.current.z - planeZ)
       const worldH = 2 * d * Math.tan(fovRad / 2)
       const worldW = worldH * aspect
-      panWorld.current = { w: worldW, h: worldH }
+      panWorld.current.w = worldW
+      panWorld.current.h = worldH
     }
 
     const pinchDistance = () => {
@@ -197,8 +199,10 @@ export function CameraController() {
       }
 
       panPointerId.current = event.pointerId
-      panStartClient.current = { x: event.clientX, y: event.clientY }
-      panNowClient.current = { x: event.clientX, y: event.clientY }
+      panStartClient.current.x = event.clientX
+      panStartClient.current.y = event.clientY
+      panNowClient.current.x = event.clientX
+      panNowClient.current.y = event.clientY
       panStartCamera.current.copy(camera.position)
       panStartTarget.current.copy(target.current)
       panStarted.current = false
@@ -216,7 +220,8 @@ export function CameraController() {
     const onPointerMove = (event: PointerEvent) => {
       const existing = pointers.current.get(event.pointerId)
       if (existing) {
-        pointers.current.set(event.pointerId, { ...existing, x: event.clientX, y: event.clientY })
+        existing.x = event.clientX
+        existing.y = event.clientY
       }
 
       if (pinch.current.active && pointers.current.size >= 2) {
@@ -235,7 +240,8 @@ export function CameraController() {
       if (!isPanning.current) return
       if (panPointerId.current === null || event.pointerId !== panPointerId.current) return
 
-      panNowClient.current = { x: event.clientX, y: event.clientY }
+      panNowClient.current.x = event.clientX
+      panNowClient.current.y = event.clientY
 
       const dx = panNowClient.current.x - panStartClient.current.x
       const dy = panNowClient.current.y - panStartClient.current.y
@@ -248,8 +254,10 @@ export function CameraController() {
         cameraTween.current?.kill()
         userInputAt.current = Date.now()
 
-        panStartClient.current = { x: event.clientX, y: event.clientY }
-        panNowClient.current = { x: event.clientX, y: event.clientY }
+        panStartClient.current.x = event.clientX
+        panStartClient.current.y = event.clientY
+        panNowClient.current.x = event.clientX
+        panNowClient.current.y = event.clientY
         panStartCamera.current.copy(camera.position)
         panStartTarget.current.copy(target.current)
         updateRect()
@@ -325,14 +333,19 @@ export function CameraController() {
     if (!focusFlashbackId || focusNonce === undefined) return
 
     const layout = layoutById[focusFlashbackId]
-    const hadLayout = Boolean(layout)
+    if (!layout) return
+
+    const isBrowseLayout = layout.clusterKey === 'browse'
+    if (isBrowseMode ? !isBrowseLayout : isBrowseLayout) return
+
+    const hadLayout = true
     const prev = handledFocus.current
 
     if (prev && prev.nonce === focusNonce && (prev.hadLayout || !hadLayout)) return
     handledFocus.current = { nonce: focusNonce, hadLayout }
-    const center = new Vector3(layout?.x ?? 0, layout?.y ?? 0, targetPlaneZ)
+    const center = new Vector3(layout.x, layout.y, targetPlaneZ)
 
-    const scale = layout?.scale ?? 1
+    const scale = layout.scale ?? 1
     const distance = 7.5 - Math.min(1.4, Math.max(0, scale - 0.8)) * 1.8
 
     const dest = new Vector3(center.x, center.y, targetPlaneZ + distance)
@@ -390,7 +403,7 @@ export function CameraController() {
         target.current.set(proxy.cx, proxy.cy, targetPlaneZ)
       }
     })
-  }, [baseEase, camera.position, focusFlashbackId, focusNonce, focusReason, layoutById, logDebug, reducedMotion])
+  }, [baseEase, camera.position, focusFlashbackId, focusNonce, focusReason, isBrowseMode, layoutById, logDebug, reducedMotion])
 
   useEffect(() => {
     if (!reframeFlashbackIds || reframeFlashbackIds.length === 0 || reframeNonce === undefined) return
@@ -496,19 +509,10 @@ export function CameraController() {
     reframeFlashbackIds
   ])
 
-  useFrame((state) => {
+  useFrame((state, delta) => {
     if (isBrowseMode && isPanning.current && panStarted.current) {
       const dx = panNowClient.current.x - panStartClient.current.x
       const dy = panNowClient.current.y - panStartClient.current.y
-
-      const cam = camera as PerspectiveCamera
-      const aspect = panRect.current.w / panRect.current.h
-      const fovRad = (cam.fov * Math.PI) / 180
-      const planeZ = panStartTarget.current.z
-      const d = Math.abs(panStartCamera.current.z - planeZ)
-      const worldH = 2 * d * Math.tan(fovRad / 2)
-      const worldW = worldH * aspect
-      panWorld.current = { w: worldW, h: worldH }
 
       const wx = (-dx / panRect.current.w) * panWorld.current.w
       const wy = (dy / panRect.current.h) * panWorld.current.h
@@ -527,7 +531,7 @@ export function CameraController() {
       const zDelta = desiredZ - camera.position.z
       if (Math.abs(zDelta) > 0.0005) {
         const k = reducedMotion ? 999 : 16
-        const alpha = 1 - Math.exp(-k * state.clock.getDelta())
+        const alpha = 1 - Math.exp(-k * delta)
         camera.position.z = camera.position.z + zDelta * alpha
         idleBase.current.copy(camera.position)
       }

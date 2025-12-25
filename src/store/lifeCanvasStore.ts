@@ -309,12 +309,18 @@ export const useLifeCanvasStore = create<LifeCanvasState>((set, get) => {
 
     applyEvent: (event) => {
       if (event.type === 'session_started') {
-        set({
+        set((state) => ({
           session: {
             session_id: event.payload.session_id,
             active_flashback_id: event.payload.active_flashback_id
+          },
+          referencedFlashbackIds: [],
+          ui: {
+            ...state.ui,
+            focusRequest: null,
+            softReframeRequest: null
           }
-        })
+        }))
 
         const active = event.payload.active_flashback_id
         if (get().flashbacksById[active]) get().requestFocus(active, 'focus')

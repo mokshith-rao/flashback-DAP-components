@@ -446,7 +446,7 @@ void main() {
 
   return (
     <group ref={groupRef}>
-      <mesh renderOrder={3}>
+      <mesh renderOrder={6}>
         <sphereGeometry args={[1.425, 54, 36]} />
         <primitive object={rimMaterial} attach="material" />
       </mesh>
@@ -454,7 +454,7 @@ void main() {
       <mesh
         onClick={handleNodeClick}
         onPointerDown={(e) => e.stopPropagation()}
-        renderOrder={2}
+        renderOrder={3}
       >
         <sphereGeometry args={[1.42, 54, 36]} />
         <meshPhysicalMaterial
@@ -482,7 +482,7 @@ void main() {
         ref={backMeshRef}
         onClick={handleNodeClick}
         onPointerDown={(e) => e.stopPropagation()}
-        renderOrder={1}
+        renderOrder={4}
       >
         <sphereGeometry args={[1.33, 54, 36]} />
       </mesh>
@@ -491,7 +491,7 @@ void main() {
         ref={frontMeshRef}
         onClick={handleNodeClick}
         onPointerDown={(e) => e.stopPropagation()}
-        renderOrder={1}
+        renderOrder={4}
       >
         <sphereGeometry args={[1.33, 54, 36]} />
       </mesh>

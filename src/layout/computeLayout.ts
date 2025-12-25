@@ -256,6 +256,9 @@ export function computeLayout(input: ComputeLayoutInput): Record<string, NodeLay
 
   const iters = Math.min(28, 18 + Math.round(movableIds.length / 2))
 
+  const baseNodeRadius = 1.45
+  const minGap = 0.35
+
   for (let iter = 0; iter < iters; iter += 1) {
     for (let i = 0; i < movableIds.length; i += 1) {
       for (let j = i + 1; j < movableIds.length; j += 1) {
@@ -266,9 +269,9 @@ export function computeLayout(input: ComputeLayoutInput): Record<string, NodeLay
         const dy = b.y - a.y
         const dist = Math.sqrt(dx * dx + dy * dy) + 1e-6
 
-        const ra = 0.9 + a.scale * 0.75
-        const rb = 0.9 + b.scale * 0.75
-        const minDist = ra + rb + 0.35
+        const ra = baseNodeRadius * a.scale
+        const rb = baseNodeRadius * b.scale
+        const minDist = ra + rb + minGap
 
         if (dist >= minDist) continue
 
