@@ -8,6 +8,8 @@ import { FlashbackNode } from './FlashbackNode'
 
 const SQRT3 = Math.sqrt(3)
 
+ const BROWSE_HEX_SIZE = 2.35
+
 const axialDirs = [
   [1, 0],
   [1, -1],
@@ -51,7 +53,7 @@ function computeBrowseLayout(
   const sorted = [...nodes].sort((a, b) => a.id.localeCompare(b.id))
   const coords = buildHexSpiral(sorted.length)
 
-  const size = 2.1
+  const size = BROWSE_HEX_SIZE
   const layout: Record<string, NodeLayout> = {}
 
   for (let i = 0; i < sorted.length; i += 1) {
@@ -112,7 +114,7 @@ export function SceneManager() {
     if (!isBrowseMode) return {} as Record<string, NodeLayout>
     const coords = buildHexSpiral(browseSortedNodes.length)
 
-    const size = 2.1
+    const size = BROWSE_HEX_SIZE
     const layout: Record<string, NodeLayout> = {}
 
     for (let i = 0; i < browseSortedNodes.length; i += 1) {

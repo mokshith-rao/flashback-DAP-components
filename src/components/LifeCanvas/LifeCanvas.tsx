@@ -43,9 +43,9 @@ export function LifeCanvas() {
   return (
     <div className="absolute inset-0" role="application" aria-label="LifeCanvas">
       <Canvas
-        dpr={quality === 'low' ? 1 : pvRequested ? [1, 1.35] : [1, 2]}
-        gl={{ antialias: quality !== 'low' && !pvRequested, powerPreference: 'high-performance', alpha: true }}
-        camera={{ position: [0, 0, 12], fov: 45, near: 0.1, far: 1200 }}
+        dpr={quality === 'low' ? 1 : pvRequested ? [1, 1.2] : quality === 'high' ? [1, 1.5] : [1, 1.25]}
+        gl={{ antialias: false, powerPreference: 'high-performance', alpha: true, stencil: false }}
+        camera={{ position: [0, 0, 12], fov: 45, near: 0.25, far: 400 }}
       >
         <Suspense fallback={null}>
           <Background />

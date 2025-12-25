@@ -7,6 +7,7 @@ import {
   Group,
   Mesh,
   MeshBasicMaterial,
+  SphereGeometry,
   ShaderMaterial,
   Texture
 } from 'three'
@@ -18,6 +19,21 @@ import type { NodeLayout } from '@/layout/layoutTypes'
 import { useLifeCanvasStore } from '@/store/lifeCanvasStore'
 import type { FlashbackEntity } from '@/types/domain'
 import { emotionGlow } from '@/theme/theme'
+
+ const NODE_SEGMENTS_HIGH = [40, 28] as const
+ const NODE_SEGMENTS_LOW = [24, 16] as const
+
+ const NODE_GEOS_HIGH = {
+   rim: new SphereGeometry(1.425, NODE_SEGMENTS_HIGH[0], NODE_SEGMENTS_HIGH[1]),
+   glass: new SphereGeometry(1.42, NODE_SEGMENTS_HIGH[0], NODE_SEGMENTS_HIGH[1]),
+   image: new SphereGeometry(1.33, NODE_SEGMENTS_HIGH[0], NODE_SEGMENTS_HIGH[1])
+ }
+
+ const NODE_GEOS_LOW = {
+   rim: new SphereGeometry(1.425, NODE_SEGMENTS_LOW[0], NODE_SEGMENTS_LOW[1]),
+   glass: new SphereGeometry(1.42, NODE_SEGMENTS_LOW[0], NODE_SEGMENTS_LOW[1]),
+   image: new SphereGeometry(1.33, NODE_SEGMENTS_LOW[0], NODE_SEGMENTS_LOW[1])
+ }
 
 export type FlashbackNodeProps = {
   flashback: FlashbackEntity
@@ -125,6 +141,7 @@ export function FlashbackNode({
   onNavigate
 }: FlashbackNodeProps) {
   const reducedMotion = useLifeCanvasStore((s) => s.ui.reducedMotion)
+  const quality = useLifeCanvasStore((s) => s.ui.qualityTier)
   const logDebug = useLifeCanvasStore((s) => s.logDebug)
 
   const groupRef = useRef<Group>(null)
@@ -151,6 +168,9 @@ export function FlashbackNode({
     const m = new ShaderMaterial({
       transparent: true,
       depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
       blending: AdditiveBlending,
       uniforms: {
         uColor: { value: c },
@@ -204,6 +224,9 @@ void main() {
       opacity: 1,
       side: DoubleSide,
       depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: 2,
+      polygonOffsetUnits: 2,
       fog: false,
       toneMapped: false
     })
@@ -214,6 +237,9 @@ void main() {
       opacity: 0,
       side: DoubleSide,
       depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: 1,
+      polygonOffsetUnits: 1,
       fog: false,
       toneMapped: false
     })
@@ -287,26 +313,27 @@ void main() {
   }, [flashback.image_state])
 
   const glassParams = useMemo(() => {
+    const isHigh = quality === 'high'
     const baseBoost = (isActive ? 0.18 : 0) + (isHighlighted ? 0.12 : 0) + (isReferenced ? 0.08 : 0)
     const tint = glowColor.clone().lerp(new Color(0xffffff), 0.72)
 
     return {
-      opacity: 0.55,
-      envMapIntensity: 1.55 + baseBoost,
-      roughness: 0.06,
+      opacity: isHigh ? 0.55 : 0.42,
+      envMapIntensity: (isHigh ? 1.55 : 0.95) + baseBoost,
+      roughness: isHigh ? 0.06 : 0.14,
       metalness: 0,
-      transmission: 1,
-      thickness: 0.85,
-      ior: 1.47,
-      clearcoat: 1,
-      clearcoatRoughness: 0.09,
-      iridescence: 0.18 + baseBoost * 0.35,
-      iridescenceIOR: 1.2,
+      transmission: isHigh ? 1 : 0,
+      thickness: isHigh ? 0.85 : 0,
+      ior: isHigh ? 1.47 : 1.1,
+      clearcoat: isHigh ? 1 : 0.65,
+      clearcoatRoughness: isHigh ? 0.09 : 0.18,
+      iridescence: isHigh ? 0.18 + baseBoost * 0.35 : 0,
+      iridescenceIOR: isHigh ? 1.2 : 1.0,
       color: tint,
       attenuationColor: tint,
-      attenuationDistance: 1.6
+      attenuationDistance: isHigh ? 1.6 : 0
     }
-  }, [glowColor, isActive, isHighlighted, isReferenced])
+  }, [glowColor, isActive, isHighlighted, isReferenced, quality])
 
   useEffect(() => {
     const url = flashback.image_url
@@ -438,25 +465,28 @@ void main() {
     const g = groupRef.current
     if (!g || reducedMotion) return
 
+    if (quality !== 'high' && !isActive && !isHighlighted) return
+
     const t = state.clock.getElapsedTime()
     const wobble = isActive ? 0.022 : isHighlighted ? 0.016 : 0.01
     g.rotation.x = Math.sin(t * 0.6 + flashback.flashback_id.length) * wobble
     g.rotation.y = Math.cos(t * 0.55 + flashback.flashback_id.length) * wobble
   })
 
+  const geos = quality === 'high' ? NODE_GEOS_HIGH : NODE_GEOS_LOW
+
   return (
     <group ref={groupRef}>
-      <mesh renderOrder={6}>
-        <sphereGeometry args={[1.425, 54, 36]} />
+      <mesh renderOrder={3} geometry={geos.rim}>
         <primitive object={rimMaterial} attach="material" />
       </mesh>
 
       <mesh
         onClick={handleNodeClick}
         onPointerDown={(e) => e.stopPropagation()}
-        renderOrder={3}
+        renderOrder={2}
       >
-        <sphereGeometry args={[1.42, 54, 36]} />
+        <primitive object={geos.glass} attach="geometry" />
         <meshPhysicalMaterial
           transparent
           opacity={glassParams.opacity}
@@ -474,7 +504,10 @@ void main() {
           attenuationDistance={glassParams.attenuationDistance}
           envMapIntensity={glassParams.envMapIntensity}
           specularIntensity={1}
-          depthWrite={false}
+          depthWrite={quality === 'high' ? false : true}
+          polygonOffset
+          polygonOffsetFactor={1}
+          polygonOffsetUnits={1}
         />
       </mesh>
 
@@ -482,18 +515,18 @@ void main() {
         ref={backMeshRef}
         onClick={handleNodeClick}
         onPointerDown={(e) => e.stopPropagation()}
-        renderOrder={4}
+        renderOrder={0}
       >
-        <sphereGeometry args={[1.33, 54, 36]} />
+        <primitive object={geos.image} attach="geometry" />
       </mesh>
 
       <mesh
         ref={frontMeshRef}
         onClick={handleNodeClick}
         onPointerDown={(e) => e.stopPropagation()}
-        renderOrder={4}
+        renderOrder={1}
       >
-        <sphereGeometry args={[1.33, 54, 36]} />
+        <primitive object={geos.image} attach="geometry" />
       </mesh>
     </group>
   )
