@@ -4,6 +4,7 @@ import { Suspense, useEffect, useMemo } from 'react'
 import { LightRays } from '@/components/LightRays/LightRays'
 import { Background } from '@/components/LifeCanvas/scene/Background'
 import { CameraController } from '@/components/LifeCanvas/scene/CameraController'
+import Galaxy from '@/components/LifeCanvas/scene/Galaxy'
 import { Particles } from '@/components/LifeCanvas/scene/Particles'
 import { PostFX } from '@/components/LifeCanvas/scene/PostFX'
 import { SceneManager } from '@/components/LifeCanvas/scene/SceneManager'
@@ -43,6 +44,27 @@ export function LifeCanvas() {
 
   return (
     <div className="absolute inset-0" role="application" aria-label="LifeCanvas">
+      {quality !== 'low' && worldPreset === 'galaxy' ? (
+        <div className="absolute inset-0 pointer-events-none">
+          <Galaxy
+            className="absolute inset-0"
+            transparent={false}
+            disableAnimation={reducedMotion}
+            mouseInteraction={false}
+            mouseRepulsion={false}
+            density={quality === 'high' ? 1.1 : 0.95}
+            glowIntensity={quality === 'high' ? 0.78 : 0.64}
+            saturation={0.15}
+            hueShift={240}
+            twinkleIntensity={quality === 'high' ? 0.62 : 0.5}
+            rotationSpeed={0.08}
+            speed={0.9}
+            resolutionScale={quality === 'high' ? 0.8 : 0.65}
+            maxFps={quality === 'high' ? 45 : 30}
+          />
+        </div>
+      ) : null}
+
       <Canvas
         dpr={quality === 'low' ? 1 : pvRequested ? [1, 1.2] : quality === 'high' ? [1, 1.5] : [1, 1.35]}
         gl={{ antialias: false, powerPreference: 'high-performance', alpha: true, stencil: false }}
@@ -81,21 +103,21 @@ export function LifeCanvas() {
         </div>
       ) : null}
 
-      {quality !== 'low' && !reducedMotion ? (
+      {quality !== 'low' && !reducedMotion && worldPreset !== 'galaxy' ? (
         <div className="absolute inset-0 pointer-events-none z-[1] mix-blend-screen opacity-35">
           <LightRays
             raysOrigin={worldPreset === 'sunny' ? 'top-right' : 'top-center'}
-            raysColor={worldPreset === 'sunny' ? '#ffd7b0' : worldPreset === 'galaxy' ? '#b8a3ff' : '#ffffff'}
-            raysSpeed={worldPreset === 'rain' ? 0.55 : worldPreset === 'galaxy' ? 0.35 : 0.8}
+            raysColor={worldPreset === 'sunny' ? '#ffd7b0' : '#ffffff'}
+            raysSpeed={worldPreset === 'rain' ? 0.55 : 0.8}
             lightSpread={worldPreset === 'rain' ? 1.8 : 1.2}
-            rayLength={worldPreset === 'galaxy' ? 1.6 : 2.1}
-            pulsating={worldPreset === 'galaxy'}
+            rayLength={2.1}
+            pulsating={false}
             fadeDistance={0.95}
-            saturation={worldPreset === 'galaxy' ? 1.15 : 1.0}
+            saturation={1.0}
             followMouse
             mouseInfluence={0.12}
             noiseAmount={worldPreset === 'rain' ? 0.14 : 0.06}
-            distortion={worldPreset === 'rain' ? 0.35 : worldPreset === 'galaxy' ? 0.22 : 0.18}
+            distortion={worldPreset === 'rain' ? 0.35 : 0.18}
           />
         </div>
       ) : null}

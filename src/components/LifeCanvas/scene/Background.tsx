@@ -18,6 +18,10 @@ import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js'
 
 import { useLifeCanvasStore, type WorldPreset } from '@/store/lifeCanvasStore'
 
+function getHdriIntensity(worldPreset: WorldPreset) {
+  return worldPreset === 'rain' ? 0.62 : worldPreset === 'snow' ? 0.68 : 1
+}
+
 function buildDomeGeometry(radius: number, segments: number, top: Color, bottom: Color) {
   const g = new SphereGeometry(radius, segments, segments)
   const pos = g.attributes.position
@@ -69,46 +73,46 @@ function getPresetParams(worldPreset: WorldPreset): PresetParams {
 
   if (worldPreset === 'rain') {
     return {
-      skyTop: new Color(0x0b2248),
+      skyTop: new Color(0x06152d),
       skyBottom: new Color(0x02030a),
-      cloud: new Color(0x9fb5d8),
+      cloud: new Color(0x6f86a8),
       accent: new Color(0xa9c4ff),
       cloudScale: 1.85,
-      cloudAmount: 0.7,
+      cloudAmount: 0.9,
       stars: 0.02,
       speed: 0.45,
-      atmosphereDensity: 0.55,
+      atmosphereDensity: 0.62,
       sunGlow: 0.4
     }
   }
 
   if (worldPreset === 'snow') {
     return {
-      skyTop: new Color(0x1f345e),
+      skyTop: new Color(0x13284d),
       skyBottom: new Color(0x02030a),
       cloud: new Color(0xd6e3ff),
       accent: new Color(0xcfe2ff),
       cloudScale: 1.65,
-      cloudAmount: 0.58,
+      cloudAmount: 0.72,
       stars: 0.06,
       speed: 0.4,
-      atmosphereDensity: 0.42,
-      sunGlow: 0.65
+      atmosphereDensity: 0.48,
+      sunGlow: 0.5
     }
   }
 
   if (worldPreset === 'galaxy') {
     return {
-      skyTop: new Color(0x1b0b55),
-      skyBottom: new Color(0x030012),
-      cloud: new Color(0xb8a3ff),
-      accent: new Color(0x36b7ff),
+      skyTop: new Color(0x02010b),
+      skyBottom: new Color(0x000002),
+      cloud: new Color(0x6f5cff),
+      accent: new Color(0x7ad2ff),
       cloudScale: 1.1,
-      cloudAmount: 0.82,
-      stars: 0.95,
+      cloudAmount: 0.22,
+      stars: 1.65,
       speed: 0.28,
-      atmosphereDensity: 0.75,
-      sunGlow: 0.25
+      atmosphereDensity: 0.18,
+      sunGlow: 0.06
     }
   }
 
@@ -187,7 +191,7 @@ float terrainLine(float x) {
 
 float starField(vec2 p) {
   float n = noise2(p);
-  float s = smoothstep(0.985, 0.999, n);
+  float s = smoothstep(0.989, 0.9996, n);
   return s;
 }
 
@@ -233,7 +237,7 @@ void main() {
     float s1 = starField(p * 210.0 + vec2(17.0, 3.0));
     float s2 = starField(p * 340.0 + vec2(-9.0, 11.0));
     float stars = (s1 * 0.8 + s2) * smoothstep(0.25, 0.85, h);
-    col += vec3(1.0) * stars * (0.55 * uStars);
+    col += vec3(1.0) * stars * (0.8 * uStars);
   }
 
   float grain = (hash21(p * 1200.0 + vec2(t * 0.5, -t * 0.35)) - 0.5) * 0.02;
@@ -247,15 +251,14 @@ void main() {
 const HDRI_BY_PRESET: Partial<Record<WorldPreset, string>> = {
   sunny: '/sunny_view.hdr',
   rain: '/rain_view.hdr',
-  snow: '/snow_view.hdr',
-  galaxy: '/galaxcy_view.hdr'
+  snow: '/snow_view.hdr'
 }
 
 const envMapCache = new Map<string, any>()
 
 function getClearColor(worldPreset: WorldPreset) {
   return worldPreset === 'galaxy'
-    ? 0x020012
+    ? 0x000004
     : worldPreset === 'sunny'
       ? 0x070b18
       : worldPreset === 'rain'
@@ -267,7 +270,7 @@ function getClearColor(worldPreset: WorldPreset) {
 
 function getFogColor(worldPreset: WorldPreset) {
   return worldPreset === 'galaxy'
-    ? 0x020012
+    ? 0x000004
     : worldPreset === 'sunny'
       ? 0x0b1230
       : worldPreset === 'rain'
@@ -280,8 +283,8 @@ function getFogColor(worldPreset: WorldPreset) {
 function getFogDensity(worldPreset: WorldPreset, quality: 'medium' | 'high') {
   return worldPreset === 'galaxy'
     ? quality === 'high'
-      ? 0.024
-      : 0.028
+      ? 0.016
+      : 0.02
     : worldPreset === 'sunny'
       ? quality === 'high'
         ? 0.028
@@ -321,7 +324,7 @@ function ProceduralSky({
           : preset === 'snow'
             ? 0x1b2e52
             : preset === 'galaxy'
-              ? 0x180a46
+              ? 0x07031a
               : 0x2a4aa1
 
     const bottomHex =
@@ -332,7 +335,7 @@ function ProceduralSky({
           : preset === 'snow'
             ? 0x02030a
             : preset === 'galaxy'
-              ? 0x030012
+              ? 0x000002
               : 0x02030a
 
     return {
@@ -374,7 +377,7 @@ function ProceduralSky({
               ? new Vector3(0.25, 0.15, 0.95)
               : new Vector3(0.25, 0.7, 0.65)
 
-    const sunStrength = preset === 'galaxy' ? 0.15 : preset === 'rain' ? 0.42 : preset === 'sunny' ? 1.0 : 0.65
+    const sunStrength = preset === 'galaxy' ? 0.03 : preset === 'rain' ? 0.38 : preset === 'sunny' ? 1.0 : 0.58
 
     const m = new ShaderMaterial({
       vertexShader: skyVert,
@@ -431,11 +434,13 @@ function ProceduralSky({
 function HdriSceneBackground({
   texture,
   cacheKey,
-  intensityFn
+  intensityFn,
+  envBoost
 }: {
   texture: any
   cacheKey: string
   intensityFn: () => number
+  envBoost: number
 }) {
   const { gl, scene } = useThree()
 
@@ -473,7 +478,6 @@ function HdriSceneBackground({
     const intensity = intensityFn()
     // backgroundIntensity/environmentIntensity exist in newer three versions;
     // if they are missing, this is a no-op.
-    const envBoost = 1.25
     ;(scene as any).backgroundIntensity = intensity
     ;(scene as any).environmentIntensity = intensity * envBoost
   })
@@ -493,7 +497,8 @@ function HdriBackground({ preset, intensityFn }: { preset: WorldPreset; intensit
     texture.needsUpdate = true
   }, [texture])
 
-  return <HdriSceneBackground texture={texture} cacheKey={url} intensityFn={intensityFn} />
+  const envBoost = preset === 'sunny' ? 1.25 : preset === 'rain' ? 0.75 : preset === 'snow' ? 0.85 : 1
+  return <HdriSceneBackground texture={texture} cacheKey={url} intensityFn={intensityFn} envBoost={envBoost} />
 }
 
 export function Background() {
@@ -584,7 +589,7 @@ export function Background() {
 
     const preset = activePresetRef.current
     tmp.setHex(getClearColor(preset))
-    gl.setClearColor(tmp, 1)
+    gl.setClearColor(tmp, preset === 'galaxy' ? 0 : 1)
 
     const fog = fogRef.current
     if (fog) {
@@ -615,7 +620,7 @@ export function Background() {
           <Suspense
             fallback={<ProceduralSky preset={worldPreset} quality={proceduralQuality} reducedMotion={reducedMotion} opacityFn={() => 1} />}
           >
-            <HdriBackground preset={worldPreset} intensityFn={() => 1} />
+            <HdriBackground preset={worldPreset} intensityFn={() => getHdriIntensity(worldPreset)} />
           </Suspense>
         ) : (
           <ProceduralSky preset={worldPreset} quality={proceduralQuality} reducedMotion={reducedMotion} opacityFn={() => 1} />
@@ -623,8 +628,8 @@ export function Background() {
       ) : (
         <>
           {HDRI_BY_PRESET[activePreset] ? (
-            <HdriBackground preset={activePreset} intensityFn={() => fadeRef.current} />
-          ) : (
+            <HdriBackground preset={activePreset} intensityFn={() => fadeRef.current * getHdriIntensity(activePreset)} />
+          ) : activePreset === 'galaxy' ? null : (
             <ProceduralSky
               preset={activePreset}
               quality={proceduralQuality}
@@ -635,30 +640,30 @@ export function Background() {
         </>
       )}
 
-      <ambientLight intensity={worldPreset === 'sunny' ? 0.62 : worldPreset === 'rain' ? 0.46 : 0.52} />
+      <ambientLight intensity={worldPreset === 'sunny' ? 0.62 : worldPreset === 'rain' ? 0.32 : worldPreset === 'snow' ? 0.38 : 0.22} />
       <hemisphereLight
-        intensity={worldPreset === 'sunny' ? 0.75 : worldPreset === 'rain' ? 0.6 : 0.72}
+        intensity={worldPreset === 'sunny' ? 0.75 : worldPreset === 'rain' ? 0.38 : worldPreset === 'snow' ? 0.42 : 0.3}
         groundColor={worldPreset === 'galaxy' ? '#050014' : '#040511'}
         color={worldPreset === 'sunny' ? '#ffffff' : worldPreset === 'rain' ? '#c9d4ff' : '#dbe4ff'}
       />
       <directionalLight
         position={worldPreset === 'sunny' ? [9, 8, 11] : [7, 6, 12]}
-        intensity={worldPreset === 'sunny' ? 1.25 : worldPreset === 'rain' ? 0.85 : 1.05}
+        intensity={worldPreset === 'sunny' ? 1.25 : worldPreset === 'rain' ? 0.55 : worldPreset === 'snow' ? 0.7 : 0.25}
         color={worldPreset === 'sunny' ? 0xfff0d9 : 0xd4e0ff}
       />
       <directionalLight
         position={[-8, 5, -9]}
-        intensity={worldPreset === 'sunny' ? 0.35 : worldPreset === 'rain' ? 0.28 : 0.3}
+        intensity={worldPreset === 'sunny' ? 0.35 : worldPreset === 'rain' ? 0.16 : worldPreset === 'snow' ? 0.2 : 0.12}
         color={worldPreset === 'galaxy' ? 0x8f64ff : 0xcfe0ff}
       />
       <pointLight
         position={[-10, -4, 11]}
-        intensity={worldPreset === 'galaxy' ? 0.7 : 0.55}
+        intensity={worldPreset === 'galaxy' ? 0.35 : 0.55}
         color={worldPreset === 'galaxy' ? 0x8f64ff : 0x7d5cff}
       />
       <pointLight
         position={[9, -6, 9]}
-        intensity={worldPreset === 'rain' ? 0.44 : worldPreset === 'galaxy' ? 0.55 : 0.35}
+        intensity={worldPreset === 'rain' ? 0.38 : worldPreset === 'galaxy' ? 0.3 : 0.35}
         color={worldPreset === 'galaxy' ? 0x36b7ff : 0x36b7ff}
       />
 

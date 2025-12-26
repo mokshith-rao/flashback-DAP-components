@@ -1,11 +1,20 @@
-import { ChromaticAberration, Bloom, EffectComposer, Noise, TiltShift2, Vignette } from '@react-three/postprocessing'
+import {
+  BrightnessContrast,
+  ChromaticAberration,
+  Bloom,
+  EffectComposer,
+  HueSaturation,
+  Noise,
+  TiltShift2,
+  Vignette
+} from '@react-three/postprocessing'
 import { useFrame, useThree } from '@react-three/fiber'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Quaternion, Vector2, Vector3 } from 'three'
 
 import { useLifeCanvasStore } from '@/store/lifeCanvasStore'
 
-const chromaOffset = new Vector2(0.00055, 0.00045)
+const chromaOffsetBase = new Vector2(0.00055, 0.00045)
 
 const tiltStartVertical = [0.5, 0]
 const tiltEndVertical = [0.5, 1]
@@ -119,14 +128,35 @@ export function PostFX() {
   const multisampling = pvActive ? 0 : quality === 'high' ? 4 : 0
   const bloomBase = quality === 'high' ? 0.34 : 0.22
   const bloomIntensity =
-    bloomBase * (worldPreset === 'galaxy' ? 1.25 : worldPreset === 'sunny' ? 1.15 : worldPreset === 'rain' ? 0.95 : 1.05)
+    bloomBase * (worldPreset === 'galaxy' ? 1.05 : worldPreset === 'sunny' ? 1.15 : worldPreset === 'rain' ? 0.95 : 1.05)
 
   const bloomThresholdBase = quality === 'high' ? 0.52 : 0.46
   const bloomThreshold =
-    bloomThresholdBase + (worldPreset === 'galaxy' ? -0.07 : worldPreset === 'sunny' ? -0.03 : worldPreset === 'rain' ? 0.02 : 0)
-  const noiseOpacity = quality === 'high' ? 0.05 : 0.035
+    bloomThresholdBase + (worldPreset === 'galaxy' ? -0.03 : worldPreset === 'sunny' ? -0.03 : worldPreset === 'rain' ? 0.02 : 0)
+  const noiseBase = quality === 'high' ? 0.05 : 0.035
+  const noiseOpacity =
+    noiseBase * (worldPreset === 'rain' ? 1.25 : worldPreset === 'galaxy' ? 1.15 : worldPreset === 'snow' ? 1.1 : 1.0)
   const vignetteBase = quality === 'high' ? 0.74 : 0.7
   const vignetteDarkness = vignetteBase + (worldPreset === 'galaxy' ? 0.05 : worldPreset === 'sunny' ? -0.02 : 0)
+
+  const chromaOffset = useMemo(() => {
+    if (worldPreset === 'galaxy') return new Vector2(0.00085, 0.0007)
+    if (worldPreset === 'rain') return new Vector2(0.0006, 0.0005)
+    return chromaOffsetBase
+  }, [worldPreset])
+
+  const grade = useMemo(() => {
+    if (worldPreset === 'sunny') {
+      return { hue: 0.0, saturation: 0.06, brightness: 0.02, contrast: 0.05 }
+    }
+    if (worldPreset === 'rain') {
+      return { hue: 0.0, saturation: -0.08, brightness: -0.03, contrast: 0.02 }
+    }
+    if (worldPreset === 'snow') {
+      return { hue: 0.0, saturation: -0.05, brightness: -0.04, contrast: 0.06 }
+    }
+    return { hue: 0.01, saturation: 0.08, brightness: -0.08, contrast: 0.12 }
+  }, [worldPreset])
 
   const pvSamples = pvActive ? (quality === 'high' ? 10 : 6) : 0
   const pvTwoPass = pvActive && quality === 'high'
@@ -151,6 +181,8 @@ export function PostFX() {
             mipmapBlur
             radius={0.9}
           />,
+          <HueSaturation key="grade-hs" hue={grade.hue} saturation={grade.saturation} />,
+          <BrightnessContrast key="grade-bc" brightness={grade.brightness} contrast={grade.contrast} />,
           ...(quality === 'high' && !pvActive
             ? [
                 <ChromaticAberration
