@@ -3,11 +3,9 @@ import type { ChangeEvent } from 'react'
 import { useLifeCanvasStore, type QualityTier, type WorldPreset } from '@/store/lifeCanvasStore'
 
 const worldPresets: Array<{ value: WorldPreset; label: string }> = [
-  { value: 'default', label: 'Default' },
   { value: 'sunny', label: 'Sunny' },
   { value: 'rain', label: 'Rain' },
   { value: 'snow', label: 'Snow' },
-  { value: 'wind', label: 'Wind' },
   { value: 'galaxy', label: 'Galaxy' }
 ]
 

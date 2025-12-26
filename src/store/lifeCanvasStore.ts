@@ -8,7 +8,7 @@ export type QualityTier = 'low' | 'medium' | 'high'
 
 export type QualityMode = 'auto' | 'manual'
 
-export type WorldPreset = 'default' | 'rain' | 'snow' | 'wind' | 'sunny' | 'galaxy'
+export type WorldPreset = 'sunny' | 'rain' | 'snow' | 'galaxy'
 
 export type PeripheralVisionState = {
   enabled: boolean
@@ -147,7 +147,7 @@ export const useLifeCanvasStore = create<LifeCanvasState>((set, get) => {
       focusRequest: null,
       softReframeRequest: null,
       devPanelOpen: false,
-      worldPreset: 'default',
+      worldPreset: 'sunny',
       peripheralVision: {
         enabled: false,
         blur: 0.16,

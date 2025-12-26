@@ -12,7 +12,7 @@ import {
   ShaderMaterial
 } from 'three'
 
-import { useLifeCanvasStore } from '@/store/lifeCanvasStore'
+import { useLifeCanvasStore, type WorldPreset } from '@/store/lifeCanvasStore'
 
 const worldGlowVert = /* glsl */ `
 varying vec2 vUv;
@@ -146,7 +146,7 @@ void main() {
 }
 `
 
-function getWorldPalette(worldPreset: string) {
+function getWorldPalette(worldPreset: WorldPreset) {
   if (worldPreset === 'sunny') {
     return {
       a: new Color('#a584ff'),
@@ -177,36 +177,16 @@ function getWorldPalette(worldPreset: string) {
     }
   }
 
-  if (worldPreset === 'wind') {
-    return {
-      a: new Color('#7d5cff'),
-      b: new Color('#36b7ff'),
-      mist: new Color('#9fb0ff'),
-      dustA: '#cfe0ff',
-      dustB: '#ffffff'
-    }
-  }
-
-  if (worldPreset === 'galaxy') {
-    return {
-      a: new Color('#8a74ff'),
-      b: new Color('#ff6ad5'),
-      mist: new Color('#3d1b86'),
-      dustA: '#8a74ff',
-      dustB: '#4fc2ff'
-    }
-  }
-
   return {
-    a: new Color('#7d5cff'),
-    b: new Color('#ff7ccf'),
-    mist: new Color('#6441ff'),
-    dustA: '#b8a3ff',
-    dustB: '#ffffff'
+    a: new Color('#8a74ff'),
+    b: new Color('#ff6ad5'),
+    mist: new Color('#3d1b86'),
+    dustA: '#8a74ff',
+    dustB: '#4fc2ff'
   }
 }
 
-function StoryWorld({ quality, reducedMotion, worldPreset }: { quality: 'medium' | 'high'; reducedMotion: boolean; worldPreset: string }) {
+function StoryWorld({ quality, reducedMotion, worldPreset }: { quality: 'medium' | 'high'; reducedMotion: boolean; worldPreset: WorldPreset }) {
   const palette = useMemo(() => getWorldPalette(worldPreset), [worldPreset])
   const speed = reducedMotion ? 0 : worldPreset === 'galaxy' ? 0.85 : 0.6
 
@@ -582,105 +562,6 @@ function SnowFX({ count, size }: { count: number; size: number }) {
   return <points frustumCulled={false} geometry={sim.geometry} material={sim.material} />
 }
 
-type WindSim = {
-  geometry: BufferGeometry
-  material: LineBasicMaterial
-  lines: BufferAttribute
-  x: Float32Array
-  y: Float32Array
-  z: Float32Array
-  speed: Float32Array
-  length: Float32Array
-  count: number
-  minX: number
-  maxX: number
-  minY: number
-  maxY: number
-  halfZ: number
-}
-
-function useWindSim(count: number): WindSim {
-  return useMemo(() => {
-    const minX = -22
-    const maxX = 22
-    const minY = -8
-    const maxY = 10
-    const halfZ = 18
-
-    const x = new Float32Array(count)
-    const y = new Float32Array(count)
-    const z = new Float32Array(count)
-    const speed = new Float32Array(count)
-    const length = new Float32Array(count)
-
-    const positions = new Float32Array(count * 2 * 3)
-
-    for (let i = 0; i < count; i += 1) {
-      x[i] = minX + Math.random() * (maxX - minX)
-      y[i] = minY + Math.random() * (maxY - minY)
-      z[i] = (Math.random() - 0.5) * halfZ * 2 - 8
-      speed[i] = 4 + Math.random() * 6
-      length[i] = 1.4 + Math.random() * 2.4
-
-      const j = i * 6
-      positions[j + 0] = x[i]
-      positions[j + 1] = y[i]
-      positions[j + 2] = z[i]
-      positions[j + 3] = x[i] + length[i]
-      positions[j + 4] = y[i]
-      positions[j + 5] = z[i]
-    }
-
-    const geometry = new BufferGeometry()
-    const lines = new BufferAttribute(positions, 3)
-    geometry.setAttribute('position', lines)
-
-    const material = new LineBasicMaterial({
-      color: 0xd9f0ff,
-      transparent: true,
-      opacity: 0.12,
-      depthWrite: false
-    })
-
-    return { geometry, material, lines, x, y, z, speed, length, count, minX, maxX, minY, maxY, halfZ }
-  }, [count])
-}
-
-function WindFX({ count }: { count: number }) {
-  const sim = useWindSim(count)
-
-  useFrame((state, delta) => {
-    const dt = Math.min(0.05, delta)
-    const positions = sim.lines.array as Float32Array
-    const t = state.clock.getElapsedTime()
-
-    for (let i = 0; i < sim.count; i += 1) {
-      sim.x[i] += sim.speed[i] * dt
-
-      if (sim.x[i] > sim.maxX + sim.length[i] + 2) {
-        sim.x[i] = sim.minX - sim.length[i] - Math.random() * 8
-        sim.y[i] = sim.minY + Math.random() * (sim.maxY - sim.minY)
-        sim.z[i] = (Math.random() - 0.5) * sim.halfZ * 2 - 8
-        sim.speed[i] = 4 + Math.random() * 6
-        sim.length[i] = 1.4 + Math.random() * 2.4
-      }
-
-      const y = sim.y[i] + Math.sin(t * 0.6 + i) * 0.14
-      const j = i * 6
-      positions[j + 0] = sim.x[i]
-      positions[j + 1] = y
-      positions[j + 2] = sim.z[i]
-      positions[j + 3] = sim.x[i] + sim.length[i]
-      positions[j + 4] = y
-      positions[j + 5] = sim.z[i]
-    }
-
-    sim.lines.needsUpdate = true
-  })
-
-  return <lineSegments frustumCulled={false} geometry={sim.geometry} material={sim.material} />
-}
-
 function SunnyFX({ quality }: { quality: 'medium' | 'high' }) {
   const count = quality === 'high' ? 140 : 90
   const speed = quality === 'high' ? 0.35 : 0.22
@@ -750,16 +631,6 @@ export function WorldFX() {
       <group>
         {base}
         <SnowFX count={quality === 'high' ? 420 : 260} size={quality === 'high' ? 0.09 : 0.075} />
-      </group>
-    )
-  }
-
-  if (worldPreset === 'wind') {
-    if (reducedMotion) return base
-    return (
-      <group>
-        {base}
-        <WindFX count={quality === 'high' ? 160 : 95} />
       </group>
     )
   }

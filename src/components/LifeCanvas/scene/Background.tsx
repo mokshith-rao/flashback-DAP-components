@@ -51,7 +51,7 @@ type PresetParams = {
   sunGlow: number
 }
 
-function getPresetParams(worldPreset: string): PresetParams {
+function getPresetParams(worldPreset: WorldPreset): PresetParams {
   if (worldPreset === 'sunny') {
     return {
       skyTop: new Color(0x4a7cff),
@@ -97,21 +97,6 @@ function getPresetParams(worldPreset: string): PresetParams {
     }
   }
 
-  if (worldPreset === 'wind') {
-    return {
-      skyTop: new Color(0x2a4aa1),
-      skyBottom: new Color(0x02030a),
-      cloud: new Color(0xcfe0ff),
-      accent: new Color(0x7d5cff),
-      cloudScale: 1.55,
-      cloudAmount: 0.5,
-      stars: 0.05,
-      speed: 0.8,
-      atmosphereDensity: 0.35,
-      sunGlow: 0.75
-    }
-  }
-
   if (worldPreset === 'galaxy') {
     return {
       skyTop: new Color(0x1b0b55),
@@ -127,18 +112,7 @@ function getPresetParams(worldPreset: string): PresetParams {
     }
   }
 
-  return {
-    skyTop: new Color(0x2a4aa1),
-    skyBottom: new Color(0x02030a),
-    cloud: new Color(0xcfe0ff),
-    accent: new Color(0x7d5cff),
-    cloudScale: 1.35,
-    cloudAmount: 0.55,
-    stars: 0.45,
-    speed: 0.45,
-    atmosphereDensity: 0.45,
-    sunGlow: 0.7
-  }
+  throw new Error(`Unknown world preset: ${worldPreset}`)
 }
 
 const skyVert = /* glsl */ `
@@ -279,7 +253,7 @@ const HDRI_BY_PRESET: Partial<Record<WorldPreset, string>> = {
 
 const envMapCache = new Map<string, any>()
 
-function getClearColor(worldPreset: string) {
+function getClearColor(worldPreset: WorldPreset) {
   return worldPreset === 'galaxy'
     ? 0x020012
     : worldPreset === 'sunny'
@@ -291,7 +265,7 @@ function getClearColor(worldPreset: string) {
           : 0x0a1022
 }
 
-function getFogColor(worldPreset: string) {
+function getFogColor(worldPreset: WorldPreset) {
   return worldPreset === 'galaxy'
     ? 0x020012
     : worldPreset === 'sunny'
@@ -300,12 +274,10 @@ function getFogColor(worldPreset: string) {
         ? 0x060b18
         : worldPreset === 'snow'
           ? 0x070b16
-          : worldPreset === 'wind'
-            ? 0x070b16
-            : 0x0b1430
+          : 0x0b1430
 }
 
-function getFogDensity(worldPreset: string, quality: 'medium' | 'high') {
+function getFogDensity(worldPreset: WorldPreset, quality: 'medium' | 'high') {
   return worldPreset === 'galaxy'
     ? quality === 'high'
       ? 0.024
@@ -322,13 +294,9 @@ function getFogDensity(worldPreset: string, quality: 'medium' | 'high') {
           ? quality === 'high'
             ? 0.044
             : 0.05
-          : worldPreset === 'wind'
-            ? quality === 'high'
-              ? 0.042
-              : 0.047
-            : quality === 'high'
-              ? 0.036
-              : 0.041
+          : quality === 'high'
+            ? 0.036
+            : 0.041
 }
 
 function ProceduralSky({
@@ -337,7 +305,7 @@ function ProceduralSky({
   reducedMotion,
   opacityFn
 }: {
-  preset: string
+  preset: WorldPreset
   quality: 'medium' | 'high'
   reducedMotion: boolean
   opacityFn: () => number
