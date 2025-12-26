@@ -102,8 +102,52 @@ export function LightRays({
   const animationIdRef = useRef<number | null>(null)
   const meshRef = useRef<Mesh | null>(null)
   const cleanupFunctionRef = useRef<(() => void) | null>(null)
+  const updatePlacementRef = useRef<(() => void) | null>(null)
   const [isVisible, setIsVisible] = useState(false)
   const observerRef = useRef<IntersectionObserver | null>(null)
+
+  const propsRef = useRef({
+    raysOrigin,
+    raysColor,
+    raysSpeed,
+    lightSpread,
+    rayLength,
+    pulsating,
+    fadeDistance,
+    saturation,
+    followMouse,
+    mouseInfluence,
+    noiseAmount,
+    distortion
+  })
+
+  useEffect(() => {
+    propsRef.current.raysOrigin = raysOrigin
+    propsRef.current.raysColor = raysColor
+    propsRef.current.raysSpeed = raysSpeed
+    propsRef.current.lightSpread = lightSpread
+    propsRef.current.rayLength = rayLength
+    propsRef.current.pulsating = pulsating
+    propsRef.current.fadeDistance = fadeDistance
+    propsRef.current.saturation = saturation
+    propsRef.current.followMouse = followMouse
+    propsRef.current.mouseInfluence = mouseInfluence
+    propsRef.current.noiseAmount = noiseAmount
+    propsRef.current.distortion = distortion
+  }, [
+    distortion,
+    fadeDistance,
+    followMouse,
+    lightSpread,
+    mouseInfluence,
+    noiseAmount,
+    pulsating,
+    rayLength,
+    raysColor,
+    raysOrigin,
+    raysSpeed,
+    saturation
+  ])
 
   useEffect(() => {
     if (!containerRef.current) return
@@ -128,6 +172,11 @@ export function LightRays({
 
   useEffect(() => {
     if (!isVisible || !containerRef.current) return
+
+    if (rendererRef.current) {
+      updatePlacementRef.current?.()
+      return
+    }
 
     if (cleanupFunctionRef.current) {
       cleanupFunctionRef.current()
@@ -258,6 +307,8 @@ void main() {
   gl_FragColor  = color;
 }`
 
+      const p = propsRef.current
+
       const uniforms: Uniforms = {
         iTime: { value: 0 },
         iResolution: { value: [1, 1] },
@@ -265,17 +316,17 @@ void main() {
         rayPos: { value: [0, 0] },
         rayDir: { value: [0, 1] },
 
-        raysColor: { value: hexToRgb(raysColor) },
-        raysSpeed: { value: raysSpeed },
-        lightSpread: { value: lightSpread },
-        rayLength: { value: rayLength },
-        pulsating: { value: pulsating ? 1.0 : 0.0 },
-        fadeDistance: { value: fadeDistance },
-        saturation: { value: saturation },
+        raysColor: { value: hexToRgb(p.raysColor) },
+        raysSpeed: { value: p.raysSpeed },
+        lightSpread: { value: p.lightSpread },
+        rayLength: { value: p.rayLength },
+        pulsating: { value: p.pulsating ? 1.0 : 0.0 },
+        fadeDistance: { value: p.fadeDistance },
+        saturation: { value: p.saturation },
         mousePos: { value: [0.5, 0.5] },
-        mouseInfluence: { value: mouseInfluence },
-        noiseAmount: { value: noiseAmount },
-        distortion: { value: distortion }
+        mouseInfluence: { value: p.mouseInfluence },
+        noiseAmount: { value: p.noiseAmount },
+        distortion: { value: p.distortion }
       }
       uniformsRef.current = uniforms
 
@@ -300,12 +351,17 @@ void main() {
         const w = wCSS * dpr
         const h = hCSS * dpr
 
-        uniforms.iResolution.value = [w, h]
+        uniforms.iResolution.value[0] = w
+        uniforms.iResolution.value[1] = h
 
-        const { anchor, dir } = getAnchorAndDir(raysOrigin, w, h)
-        uniforms.rayPos.value = anchor
-        uniforms.rayDir.value = dir
+        const { anchor, dir } = getAnchorAndDir(propsRef.current.raysOrigin, w, h)
+        uniforms.rayPos.value[0] = anchor[0]
+        uniforms.rayPos.value[1] = anchor[1]
+        uniforms.rayDir.value[0] = dir[0]
+        uniforms.rayDir.value[1] = dir[1]
       }
+
+      updatePlacementRef.current = updatePlacement
 
       const loop = (t: number) => {
         if (!rendererRef.current || !uniformsRef.current || !meshRef.current) {
@@ -314,13 +370,15 @@ void main() {
 
         uniforms.iTime.value = t * 0.001
 
-        if (followMouse && mouseInfluence > 0.0) {
+        const pp = propsRef.current
+        if (pp.followMouse && pp.mouseInfluence > 0.0) {
           const smoothing = 0.92
 
           smoothMouseRef.current.x = smoothMouseRef.current.x * smoothing + mouseRef.current.x * (1 - smoothing)
           smoothMouseRef.current.y = smoothMouseRef.current.y * smoothing + mouseRef.current.y * (1 - smoothing)
 
-          uniforms.mousePos.value = [smoothMouseRef.current.x, smoothMouseRef.current.y]
+          uniforms.mousePos.value[0] = smoothMouseRef.current.x
+          uniforms.mousePos.value[1] = smoothMouseRef.current.y
         }
 
         try {
@@ -362,6 +420,7 @@ void main() {
         rendererRef.current = null
         uniformsRef.current = null
         meshRef.current = null
+        updatePlacementRef.current = null
       }
     }
 
@@ -373,21 +432,7 @@ void main() {
         cleanupFunctionRef.current = null
       }
     }
-  }, [
-    isVisible,
-    raysOrigin,
-    raysColor,
-    raysSpeed,
-    lightSpread,
-    rayLength,
-    pulsating,
-    fadeDistance,
-    saturation,
-    followMouse,
-    mouseInfluence,
-    noiseAmount,
-    distortion
-  ])
+  }, [isVisible])
 
   useEffect(() => {
     if (!uniformsRef.current || !containerRef.current || !rendererRef.current) return
@@ -395,7 +440,10 @@ void main() {
     const u = uniformsRef.current
     const renderer = rendererRef.current
 
-    u.raysColor.value = hexToRgb(raysColor)
+    const rgb = hexToRgb(raysColor)
+    u.raysColor.value[0] = rgb[0]
+    u.raysColor.value[1] = rgb[1]
+    u.raysColor.value[2] = rgb[2]
     u.raysSpeed.value = raysSpeed
     u.lightSpread.value = lightSpread
     u.rayLength.value = rayLength
@@ -409,8 +457,12 @@ void main() {
     const { clientWidth: wCSS, clientHeight: hCSS } = containerRef.current
     const dpr = renderer.dpr
     const { anchor, dir } = getAnchorAndDir(raysOrigin, wCSS * dpr, hCSS * dpr)
-    u.rayPos.value = anchor
-    u.rayDir.value = dir
+    u.rayPos.value[0] = anchor[0]
+    u.rayPos.value[1] = anchor[1]
+    u.rayDir.value[0] = dir[0]
+    u.rayDir.value[1] = dir[1]
+
+    updatePlacementRef.current?.()
   }, [
     raysColor,
     raysSpeed,
@@ -431,7 +483,8 @@ void main() {
       const rect = containerRef.current.getBoundingClientRect()
       const x = (e.clientX - rect.left) / rect.width
       const y = (e.clientY - rect.top) / rect.height
-      mouseRef.current = { x, y }
+      mouseRef.current.x = x
+      mouseRef.current.y = y
     }
 
     if (followMouse) {

@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "dev": "vite",
+    "dev": "vite --host",
     "dev:mock": "concurrently -n mock,vite -c cyan,magenta \"tsx scripts/mock-ws-server.ts\" \"vite\"",
     "build": "vite build",
     "preview": "vite preview",

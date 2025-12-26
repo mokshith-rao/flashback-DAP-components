@@ -96,14 +96,19 @@ export function SceneManager() {
   const workerRef = useRef<Worker | null>(null)
   const requestIdRef = useRef(0)
 
+  const referencedSet = useMemo(() => new Set(referencedIds), [referencedIds])
+  const highlightedSet = useMemo(() => new Set(highlightedIds), [highlightedIds])
+
+  const flashbacks = useMemo(() => Object.values(flashbacksById), [flashbacksById])
+
   const nodes = useMemo(() => {
-    return Object.values(flashbacksById).map((fb) => ({
+    return flashbacks.map((fb) => ({
       id: fb.flashback_id,
       importance: fb.importance,
       emotion: fb.emotion,
       people: fb.people
     }))
-  }, [flashbacksById])
+  }, [flashbacks])
 
   const browseSortedNodes = useMemo(() => {
     if (!isBrowseMode) return [] as Array<{ id: string; importance: number }>
@@ -205,11 +210,11 @@ export function SceneManager() {
 
   return (
     <group>
-      {Object.values(flashbacksById).map((fb) => {
+      {flashbacks.map((fb) => {
         const id = fb.flashback_id
         const isActive = id === activeId
-        const isReferenced = referencedIds.includes(id)
-        const isHighlighted = highlightedIds.includes(id)
+        const isReferenced = referencedSet.has(id)
+        const isHighlighted = highlightedSet.has(id)
 
         return (
           <FlashbackNode

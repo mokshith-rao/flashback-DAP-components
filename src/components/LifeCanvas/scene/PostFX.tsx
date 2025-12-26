@@ -25,8 +25,10 @@ export function PostFX() {
 
   const pvRequested = !reducedMotion && peripheralVision.enabled
 
-  const [pvCameraStable, setPvCameraStable] = useState(true)
-  const [pvAdaptiveEnabled, setPvAdaptiveEnabled] = useState(true)
+  const [pvEnabled, setPvEnabled] = useState(true)
+  const pvEnabledRef = useRef(pvEnabled)
+  const pvCameraStableRef = useRef(true)
+  const pvAdaptiveEnabledRef = useRef(true)
 
   const lastPos = useRef(new Vector3())
   const lastQuat = useRef(new Quaternion())
@@ -40,12 +42,25 @@ export function PostFX() {
     lastQuat.current.copy(camera.quaternion)
   }, [camera])
 
+  useEffect(() => {
+    pvEnabledRef.current = pvEnabled
+  }, [pvEnabled])
+
   useFrame((state, delta) => {
     if (!pvRequested) {
-      if (!pvCameraStable) setPvCameraStable(true)
-      if (!pvAdaptiveEnabled) setPvAdaptiveEnabled(true)
+      pvCameraStableRef.current = true
+      pvAdaptiveEnabledRef.current = true
       lowFpsScore.current = 0
       emaDelta.current = 1 / 60
+
+      tmpPos.copy(camera.position)
+      lastPos.current.copy(tmpPos)
+      lastQuat.current.copy(camera.quaternion)
+
+      if (pvEnabledRef.current) {
+        pvEnabledRef.current = false
+        setPvEnabled(false)
+      }
       return
     }
 
@@ -59,12 +74,16 @@ export function PostFX() {
     const qDot = Math.abs(q.dot(lastQuat.current))
     const rotated = 1 - qDot > 2e-4
 
+    let cameraStable = pvCameraStableRef.current
+
     if (moved || rotated) {
       disablePvUntil.current = now + 0.22
-      if (pvCameraStable) setPvCameraStable(false)
-    } else if (!pvCameraStable && now >= disablePvUntil.current) {
-      setPvCameraStable(true)
+      cameraStable = false
+    } else if (!cameraStable && now >= disablePvUntil.current) {
+      cameraStable = true
     }
+
+    pvCameraStableRef.current = cameraStable
 
     lastPos.current.copy(tmpPos)
     lastQuat.current.copy(q)
@@ -76,19 +95,28 @@ export function PostFX() {
       lowFpsScore.current = Math.max(0, lowFpsScore.current - 2)
     }
 
-    if (pvAdaptiveEnabled && lowFpsScore.current >= 18) {
-      setPvAdaptiveEnabled(false)
-      return
+    let adaptiveEnabled = pvAdaptiveEnabledRef.current
+
+    if (adaptiveEnabled && lowFpsScore.current >= 18) {
+      adaptiveEnabled = false
     }
 
-    if (!pvAdaptiveEnabled && lowFpsScore.current === 0) {
-      setPvAdaptiveEnabled(true)
+    if (!adaptiveEnabled && lowFpsScore.current === 0) {
+      adaptiveEnabled = true
+    }
+
+    pvAdaptiveEnabledRef.current = adaptiveEnabled
+
+    const nextPvEnabled = pvRequested && cameraStable && adaptiveEnabled
+    if (nextPvEnabled !== pvEnabledRef.current) {
+      pvEnabledRef.current = nextPvEnabled
+      setPvEnabled(nextPvEnabled)
     }
   })
 
-  const pvEnabled = pvRequested && pvCameraStable && pvAdaptiveEnabled
+  const pvActive = pvRequested && pvEnabled
 
-  const multisampling = pvEnabled ? 0 : quality === 'high' ? 4 : 0
+  const multisampling = pvActive ? 0 : quality === 'high' ? 4 : 0
   const bloomBase = quality === 'high' ? 0.34 : 0.22
   const bloomIntensity =
     bloomBase * (worldPreset === 'galaxy' ? 1.25 : worldPreset === 'sunny' ? 1.15 : worldPreset === 'rain' ? 0.95 : 1.05)
@@ -100,8 +128,8 @@ export function PostFX() {
   const vignetteBase = quality === 'high' ? 0.74 : 0.7
   const vignetteDarkness = vignetteBase + (worldPreset === 'galaxy' ? 0.05 : worldPreset === 'sunny' ? -0.02 : 0)
 
-  const pvSamples = pvEnabled ? (quality === 'high' ? 10 : 6) : 0
-  const pvTwoPass = pvEnabled && quality === 'high'
+  const pvSamples = pvActive ? (quality === 'high' ? 10 : 6) : 0
+  const pvTwoPass = pvActive && quality === 'high'
 
   if (reducedMotion) {
     return (
@@ -123,7 +151,7 @@ export function PostFX() {
             mipmapBlur
             radius={0.9}
           />,
-          ...(quality === 'high' && !pvEnabled
+          ...(quality === 'high' && !pvActive
             ? [
                 <ChromaticAberration
                   key="chroma"
@@ -133,7 +161,7 @@ export function PostFX() {
                 />
               ]
             : []),
-          ...(pvEnabled
+          ...(pvActive
             ? [
                 <TiltShift2
                   key="pv-x"
@@ -159,7 +187,7 @@ export function PostFX() {
                   : [])
               ]
             : []),
-          ...(pvEnabled ? [] : [<Noise key="noise" opacity={noiseOpacity} />]),
+          ...(pvActive ? [] : [<Noise key="noise" opacity={noiseOpacity} />]),
           <Vignette key="vignette" eskil={false} offset={0.12} darkness={vignetteDarkness} />
         ]
       )}

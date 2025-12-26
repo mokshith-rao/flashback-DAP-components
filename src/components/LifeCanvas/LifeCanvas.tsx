@@ -16,7 +16,8 @@ export function LifeCanvas() {
   const worldPreset = useLifeCanvasStore((s) => s.ui.worldPreset)
   const peripheralVisionEnabled = useLifeCanvasStore((s) => s.ui.peripheralVision.enabled)
 
-  const flashbackIds = useLifeCanvasStore((s) => Object.keys(s.flashbacksById))
+  const flashbacksById = useLifeCanvasStore((s) => s.flashbacksById)
+  const flashbackIds = useMemo(() => Object.keys(flashbacksById), [flashbacksById])
   const requestSoftReframe = useLifeCanvasStore((s) => s.requestSoftReframe)
 
   const hasFlashbacks = flashbackIds.length > 0
@@ -43,18 +44,27 @@ export function LifeCanvas() {
   return (
     <div className="absolute inset-0" role="application" aria-label="LifeCanvas">
       <Canvas
-        dpr={quality === 'low' ? 1 : pvRequested ? [1, 1.2] : quality === 'high' ? [1, 1.5] : [1, 1.25]}
+        dpr={quality === 'low' ? 1 : pvRequested ? [1, 1.2] : quality === 'high' ? [1, 1.5] : [1, 1.35]}
         gl={{ antialias: false, powerPreference: 'high-performance', alpha: true, stencil: false }}
         camera={{ position: [0, 0, 12], fov: 45, near: 0.25, far: 400 }}
       >
-        <Suspense fallback={null}>
-          <Background />
-          <WorldFX />
-          <Particles />
-          <SceneManager />
-          <CameraController />
-          <PostFX />
-        </Suspense>
+        {quality === 'low' ? (
+          <>
+            <Background />
+            <SceneManager />
+            <CameraController />
+            <PostFX />
+          </>
+        ) : (
+          <Suspense fallback={null}>
+            <Background />
+            <WorldFX />
+            <Particles />
+            <SceneManager />
+            <CameraController />
+            <PostFX />
+          </Suspense>
+        )}
       </Canvas>
 
       {canShowAll ? (

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { useFrame, useLoader, useThree } from '@react-three/fiber'
 import {
   BackSide,
@@ -14,7 +14,7 @@ import {
   SphereGeometry,
   Vector3
 } from 'three'
-import { EXRLoader } from 'three/examples/jsm/loaders/EXRLoader.js'
+import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js'
 
 import { useLifeCanvasStore, type WorldPreset } from '@/store/lifeCanvasStore'
 
@@ -22,15 +22,16 @@ function buildDomeGeometry(radius: number, segments: number, top: Color, bottom:
   const g = new SphereGeometry(radius, segments, segments)
   const pos = g.attributes.position
   const colors = new Float32Array(pos.count * 3)
+  const tmp = new Color()
 
   for (let i = 0; i < pos.count; i += 1) {
     const y = pos.getY(i) / radius
     const t = Math.min(1, Math.max(0, (y + 0.25) / 1.25))
-    const c = bottom.clone().lerp(top, t)
+    tmp.copy(bottom).lerp(top, t)
     const j = i * 3
-    colors[j + 0] = c.r
-    colors[j + 1] = c.g
-    colors[j + 2] = c.b
+    colors[j + 0] = tmp.r
+    colors[j + 1] = tmp.g
+    colors[j + 2] = tmp.b
   }
 
   g.setAttribute('color', new BufferAttribute(colors, 3))
@@ -269,11 +270,14 @@ void main() {
 }
 `
 
-const HDRI_BY_PRESET: Partial<Record<string, string>> = {
-  sunny: '/citrus_orchard_road_puresky_4k.exr',
-  rain: '/autumn_field_puresky_4k.exr',
-  galaxy: '/qwantani_night_puresky_4k.exr'
+const HDRI_BY_PRESET: Partial<Record<WorldPreset, string>> = {
+  sunny: '/sunny_view.hdr',
+  rain: '/rain_view.hdr',
+  snow: '/snow_view.hdr',
+  galaxy: '/galaxcy_view.hdr'
 }
+
+const envMapCache = new Map<string, any>()
 
 function getClearColor(worldPreset: string) {
   return worldPreset === 'galaxy'
@@ -340,30 +344,40 @@ function ProceduralSky({
 }) {
   const camera = useThree((s) => s.camera)
 
-  const domeTop =
-    preset === 'sunny'
-      ? new Color(0x3656a8)
-      : preset === 'rain'
-        ? new Color(0x0b2248)
-        : preset === 'snow'
-          ? new Color(0x1b2e52)
-          : preset === 'galaxy'
-            ? new Color(0x180a46)
-            : new Color(0x2a4aa1)
+  const domeColors = useMemo(() => {
+    const topHex =
+      preset === 'sunny'
+        ? 0x3656a8
+        : preset === 'rain'
+          ? 0x0b2248
+          : preset === 'snow'
+            ? 0x1b2e52
+            : preset === 'galaxy'
+              ? 0x180a46
+              : 0x2a4aa1
 
-  const domeBottom =
-    preset === 'sunny'
-      ? new Color(0x070814)
-      : preset === 'rain'
-        ? new Color(0x02030a)
-        : preset === 'snow'
-          ? new Color(0x02030a)
-          : preset === 'galaxy'
-            ? new Color(0x030012)
-            : new Color(0x02030a)
+    const bottomHex =
+      preset === 'sunny'
+        ? 0x070814
+        : preset === 'rain'
+          ? 0x02030a
+          : preset === 'snow'
+            ? 0x02030a
+            : preset === 'galaxy'
+              ? 0x030012
+              : 0x02030a
+
+    return {
+      top: new Color(topHex),
+      bottom: new Color(bottomHex)
+    }
+  }, [preset])
 
   const domeSegments = quality === 'high' ? 56 : 40
-  const domeGeo = useMemo(() => buildDomeGeometry(190, domeSegments, domeTop, domeBottom), [domeBottom, domeSegments, domeTop])
+  const domeGeo = useMemo(
+    () => buildDomeGeometry(190, domeSegments, domeColors.top, domeColors.bottom),
+    [domeColors.bottom, domeColors.top, domeSegments]
+  )
 
   useEffect(() => {
     return () => {
@@ -446,43 +460,46 @@ function ProceduralSky({
   return <mesh ref={skyRef} geometry={domeGeo} material={material} frustumCulled={false} renderOrder={-1000} />
 }
 
-function HdriSceneBackground({ texture, intensityFn }: { texture: any; intensityFn: () => number }) {
+function HdriSceneBackground({
+  texture,
+  cacheKey,
+  intensityFn
+}: {
+  texture: any
+  cacheKey: string
+  intensityFn: () => number
+}) {
   const { gl, scene } = useThree()
 
   const bgRef = useRef<any>(null)
   const envRef = useRef<any>(null)
 
   useEffect(() => {
-    const bg = texture.clone()
-    bg.mapping = EquirectangularReflectionMapping
-    bg.colorSpace = LinearSRGBColorSpace
-    bg.needsUpdate = true
+    texture.mapping = EquirectangularReflectionMapping
+    texture.colorSpace = LinearSRGBColorSpace
+    texture.needsUpdate = true
 
-    const envSrc = texture.clone()
-    envSrc.mapping = EquirectangularReflectionMapping
-    envSrc.colorSpace = LinearSRGBColorSpace
-    envSrc.needsUpdate = true
+    let envMap = envMapCache.get(cacheKey)
+    if (!envMap) {
+      const pmrem = new PMREMGenerator(gl)
+      envMap = pmrem.fromEquirectangular(texture).texture
+      pmrem.dispose()
+      envMapCache.set(cacheKey, envMap)
+    }
 
-    const pmrem = new PMREMGenerator(gl)
-    const envMap = pmrem.fromEquirectangular(envSrc).texture
-    pmrem.dispose()
-    envSrc.dispose()
-
-    bgRef.current = bg
+    bgRef.current = texture
     envRef.current = envMap
 
-    scene.background = bg
+    scene.background = texture
     scene.environment = envMap
 
     return () => {
-      if (scene.background === bg) scene.background = null
+      if (scene.background === texture) scene.background = null
       if (scene.environment === envMap) scene.environment = null
-      bg.dispose()
-      envMap.dispose()
       bgRef.current = null
       envRef.current = null
     }
-  }, [gl, scene, texture])
+  }, [cacheKey, gl, scene, texture])
 
   useFrame(() => {
     const intensity = intensityFn()
@@ -496,6 +513,21 @@ function HdriSceneBackground({ texture, intensityFn }: { texture: any; intensity
   return null
 }
 
+function HdriBackground({ preset, intensityFn }: { preset: WorldPreset; intensityFn: () => number }) {
+  const url = HDRI_BY_PRESET[preset] as string
+  const texture = useLoader(RGBELoader, url)
+
+  useEffect(() => {
+    texture.minFilter = LinearFilter
+    texture.magFilter = LinearFilter
+    ;(texture as any).generateMipmaps = false
+    texture.colorSpace = LinearSRGBColorSpace
+    texture.needsUpdate = true
+  }, [texture])
+
+  return <HdriSceneBackground texture={texture} cacheKey={url} intensityFn={intensityFn} />
+}
+
 export function Background() {
   const { gl, scene } = useThree()
   const quality = useLifeCanvasStore((s) => s.ui.qualityTier)
@@ -504,37 +536,11 @@ export function Background() {
 
   const glintLightRef = useRef<any>(null)
 
-  const sunnyHdri = useLoader(EXRLoader, HDRI_BY_PRESET.sunny as string)
-  const rainHdri = useLoader(EXRLoader, HDRI_BY_PRESET.rain as string)
-  const galaxyHdri = useLoader(EXRLoader, HDRI_BY_PRESET.galaxy as string)
-
   useEffect(() => {
-    sunnyHdri.minFilter = LinearFilter
-    sunnyHdri.magFilter = LinearFilter
-    sunnyHdri.generateMipmaps = false
-    sunnyHdri.colorSpace = LinearSRGBColorSpace
-  }, [sunnyHdri])
-
-  useEffect(() => {
-    galaxyHdri.minFilter = LinearFilter
-    galaxyHdri.magFilter = LinearFilter
-    galaxyHdri.generateMipmaps = false
-    galaxyHdri.colorSpace = LinearSRGBColorSpace
-  }, [galaxyHdri])
-
-  useEffect(() => {
-    rainHdri.minFilter = LinearFilter
-    rainHdri.magFilter = LinearFilter
-    rainHdri.generateMipmaps = false
-    rainHdri.colorSpace = LinearSRGBColorSpace
-  }, [rainHdri])
-
-  const getHdriTexture = (preset: WorldPreset) => {
-    if (preset === 'sunny') return sunnyHdri
-    if (preset === 'rain') return rainHdri
-    if (preset === 'galaxy') return galaxyHdri
-    return null
-  }
+    const url = HDRI_BY_PRESET[worldPreset]
+    if (!url) return
+    useLoader.preload(RGBELoader, url)
+  }, [worldPreset])
 
   const [activePreset, setActivePreset] = useState<WorldPreset>(worldPreset)
   const activePresetRef = useRef<WorldPreset>(activePreset)
@@ -547,6 +553,14 @@ export function Background() {
   }, [activePreset])
 
   useEffect(() => {
+    if (quality === 'low') {
+      pendingPresetRef.current = null
+      fadingOutRef.current = false
+      fadeRef.current = 1
+      setActivePreset(worldPreset)
+      return
+    }
+
     if (reducedMotion) {
       pendingPresetRef.current = null
       fadingOutRef.current = false
@@ -558,7 +572,7 @@ export function Background() {
     if (worldPreset === activePresetRef.current) return
     pendingPresetRef.current = worldPreset
     fadingOutRef.current = true
-  }, [reducedMotion, worldPreset])
+  }, [quality, reducedMotion, worldPreset])
 
   const fogRef = useRef<FogExp2 | null>(null)
   const tmp = useMemo(() => new Color(), [])
@@ -624,19 +638,34 @@ export function Background() {
     }
   })
 
+  const proceduralQuality = quality === 'high' ? 'high' : 'medium'
+
   return (
     <>
-      {quality !== 'low' ? (
+      {quality === 'low' ? (
+        HDRI_BY_PRESET[worldPreset] ? (
+          <Suspense
+            fallback={<ProceduralSky preset={worldPreset} quality={proceduralQuality} reducedMotion={reducedMotion} opacityFn={() => 1} />}
+          >
+            <HdriBackground preset={worldPreset} intensityFn={() => 1} />
+          </Suspense>
+        ) : (
+          <ProceduralSky preset={worldPreset} quality={proceduralQuality} reducedMotion={reducedMotion} opacityFn={() => 1} />
+        )
+      ) : (
         <>
-          {getHdriTexture(activePreset) ? (
-            <>
-              <HdriSceneBackground texture={getHdriTexture(activePreset)} intensityFn={() => fadeRef.current} />
-            </>
+          {HDRI_BY_PRESET[activePreset] ? (
+            <HdriBackground preset={activePreset} intensityFn={() => fadeRef.current} />
           ) : (
-            <ProceduralSky preset={activePreset} quality={quality} reducedMotion={reducedMotion} opacityFn={() => fadeRef.current} />
+            <ProceduralSky
+              preset={activePreset}
+              quality={proceduralQuality}
+              reducedMotion={reducedMotion}
+              opacityFn={() => fadeRef.current}
+            />
           )}
         </>
-      ) : null}
+      )}
 
       <ambientLight intensity={worldPreset === 'sunny' ? 0.62 : worldPreset === 'rain' ? 0.46 : 0.52} />
       <hemisphereLight

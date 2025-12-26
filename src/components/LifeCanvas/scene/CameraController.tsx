@@ -133,6 +133,11 @@ export function CameraController() {
   useEffect(() => {
     const canvas = gl.domElement
 
+    const prevTouchAction = canvas.style.touchAction
+    if (isBrowseMode) {
+      canvas.style.touchAction = 'none'
+    }
+
     const updateRect = () => {
       const rect = canvas.getBoundingClientRect()
       panRect.current.w = Math.max(1, rect.width)
@@ -218,6 +223,9 @@ export function CameraController() {
     }
 
     const onPointerMove = (event: PointerEvent) => {
+      if (isBrowseMode && event.pointerType === 'touch' && isPanning.current) {
+        event.preventDefault()
+      }
       const existing = pointers.current.get(event.pointerId)
       if (existing) {
         existing.x = event.clientX
@@ -309,12 +317,14 @@ export function CameraController() {
       panStarted.current = false
     }
 
-    canvas.addEventListener('pointerdown', onPointerDown)
-    canvas.addEventListener('pointermove', onPointerMove)
+    canvas.addEventListener('pointerdown', onPointerDown, { passive: false })
+    canvas.addEventListener('pointermove', onPointerMove, { passive: false })
     canvas.addEventListener('pointerup', onPointerUp)
     canvas.addEventListener('pointercancel', onPointerCancel)
 
     return () => {
+      canvas.style.touchAction = prevTouchAction
+
       canvas.removeEventListener('pointerdown', onPointerDown)
       canvas.removeEventListener('pointermove', onPointerMove)
       canvas.removeEventListener('pointerup', onPointerUp)

@@ -146,76 +146,6 @@ void main() {
 }
 `
 
-const horizonVert = /* glsl */ `
-varying vec2 vUv;
-void main() {
-  vUv = uv;
-  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-}
-`
-
-const horizonFrag = /* glsl */ `
-precision highp float;
-varying vec2 vUv;
-uniform float uTime;
-uniform vec3 uDark;
-uniform vec3 uRim;
-uniform float uOpacity;
-
-float hash21(vec2 p) {
-  p = fract(p * vec2(123.34, 456.21));
-  p += dot(p, p + 45.32);
-  return fract(p.x * p.y);
-}
-
-float noise2(vec2 p) {
-  vec2 i = floor(p);
-  vec2 f = fract(p);
-  float a = hash21(i);
-  float b = hash21(i + vec2(1.0, 0.0));
-  float c = hash21(i + vec2(0.0, 1.0));
-  float d = hash21(i + vec2(1.0, 1.0));
-  vec2 u = f * f * (3.0 - 2.0 * f);
-  return mix(a, b, u.x) + (c - a) * u.y * (1.0 - u.x) + (d - b) * u.x * u.y;
-}
-
-float fbm(vec2 p) {
-  float v = 0.0;
-  float a = 0.55;
-  mat2 m = mat2(1.6, -1.2, 1.2, 1.6);
-  for (int i = 0; i < 5; i += 1) {
-    v += a * noise2(p);
-    p = m * p;
-    a *= 0.52;
-  }
-  return v;
-}
-
-void main() {
-  vec2 uv = vUv;
-  float t = uTime;
-
-  float x = uv.x;
-  float base = 0.38;
-  float m1 = fbm(vec2(x * 2.2 + 0.13, 0.0) + vec2(t * 0.01, 0.0));
-  float m2 = fbm(vec2(x * 6.2 - 0.2, 0.0) + vec2(-t * 0.008, 0.0));
-  float peaks = 0.08 * m1 + 0.04 * m2;
-  peaks += 0.03 * sin(x * 6.28318530718 * 1.5 + t * 0.06);
-
-  float yLine = base + peaks;
-  float y = uv.y;
-
-  float edge = smoothstep(yLine + 0.01, yLine - 0.01, y);
-  float alpha = edge * uOpacity;
-
-  float rim = 1.0 - smoothstep(0.0, 0.02, abs(y - yLine));
-  rim *= smoothstep(0.06, 0.55, y);
-
-  vec3 col = mix(uDark, uRim, rim * 0.65);
-  gl_FragColor = vec4(col, alpha);
-}
-`
-
 function getWorldPalette(worldPreset: string) {
   if (worldPreset === 'sunny') {
     return {
@@ -280,7 +210,7 @@ function StoryWorld({ quality, reducedMotion, worldPreset }: { quality: 'medium'
   const palette = useMemo(() => getWorldPalette(worldPreset), [worldPreset])
   const speed = reducedMotion ? 0 : worldPreset === 'galaxy' ? 0.85 : 0.6
 
-  const showBackdrop = worldPreset !== 'sunny' && worldPreset !== 'galaxy'
+  const showBackdrop = false
 
   const glowMat = useMemo(() => {
     return new ShaderMaterial({
@@ -355,33 +285,12 @@ function StoryWorld({ quality, reducedMotion, worldPreset }: { quality: 'medium'
     ]
   }, [palette, quality])
 
-  const horizonMat = useMemo(() => {
-    const dark = palette.mist.clone().multiplyScalar(worldPreset === 'sunny' ? 0.42 : worldPreset === 'galaxy' ? 0.32 : 0.38)
-    const rim = palette.a.clone().lerp(palette.b, 0.4)
-
-    return new ShaderMaterial({
-      vertexShader: horizonVert,
-      fragmentShader: horizonFrag,
-      uniforms: {
-        uTime: { value: 0 },
-        uDark: { value: dark },
-        uRim: { value: rim },
-        uOpacity: { value: quality === 'high' ? 0.55 : 0.45 }
-      },
-      transparent: true,
-      depthWrite: false,
-      side: DoubleSide,
-      toneMapped: false
-    })
-  }, [palette, quality, worldPreset])
-
   useEffect(() => {
     return () => {
       glowMat.dispose()
       for (const m of mistMats) m.dispose()
-      horizonMat.dispose()
     }
-  }, [glowMat, horizonMat, mistMats])
+  }, [glowMat, mistMats])
 
   const mistPlanes = useMemo(() => {
     const layers: Array<{ key: string; x: number; y: number; z: number; sx: number; sy: number; rot: number; matIndex: number }> = []
@@ -416,13 +325,7 @@ function StoryWorld({ quality, reducedMotion, worldPreset }: { quality: 'medium'
       mistMats[i].uniforms.uColor.value.copy(colors[i])
       mistMats[i].uniforms.uDensity.value = densities[i]
     }
-
-    horizonMat.uniforms.uDark.value.copy(
-      palette.mist.clone().multiplyScalar(worldPreset === 'sunny' ? 0.42 : worldPreset === 'galaxy' ? 0.32 : 0.38)
-    )
-    horizonMat.uniforms.uRim.value.copy(palette.a.clone().lerp(palette.b, 0.4))
-    horizonMat.uniforms.uOpacity.value = quality === 'high' ? 0.55 : 0.45
-  }, [glowMat, horizonMat, mistMats, palette, quality, worldPreset])
+  }, [glowMat, mistMats, palette, quality])
 
   useFrame((state) => {
     const t = state.clock.getElapsedTime() * speed
@@ -430,8 +333,6 @@ function StoryWorld({ quality, reducedMotion, worldPreset }: { quality: 'medium'
     for (let i = 0; i < mistMats.length; i += 1) {
       mistMats[i].uniforms.uTime.value = t * (1.0 - i * 0.15)
     }
-
-    horizonMat.uniforms.uTime.value = t
   })
 
   const dustCountA = quality === 'high' ? 220 : 150
@@ -441,11 +342,6 @@ function StoryWorld({ quality, reducedMotion, worldPreset }: { quality: 'medium'
     <group>
       {showBackdrop ? (
         <>
-          <mesh position={[0, -2.2, -34]} renderOrder={-22} frustumCulled={false}>
-            <planeGeometry args={[120, 52, 1, 1]} />
-            <primitive object={horizonMat} attach="material" />
-          </mesh>
-
           <mesh position={[0, -3.1, -1.3]} rotation={[-1.05, 0, 0]} renderOrder={-10} frustumCulled={false}>
             <planeGeometry args={[90, 90, 1, 1]} />
             <primitive object={glowMat} attach="material" />

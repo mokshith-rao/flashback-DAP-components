@@ -20,7 +20,7 @@ import { useLifeCanvasStore } from '@/store/lifeCanvasStore'
 import type { FlashbackEntity } from '@/types/domain'
 import { emotionGlow } from '@/theme/theme'
 
- const NODE_SEGMENTS_HIGH = [40, 28] as const
+ const NODE_SEGMENTS_HIGH = [54, 36] as const
  const NODE_SEGMENTS_LOW = [24, 16] as const
 
  const NODE_GEOS_HIGH = {
@@ -159,11 +159,10 @@ export function FlashbackNode({
   const tone = getStateTone(flashback.image_state)
 
   const glowColor = useMemo(() => new Color(emotionGlow[flashback.emotion]), [flashback.emotion])
+  const rimWhite = useMemo(() => new Color(0xffffff), [])
 
   const rimMaterial = useMemo(() => {
-    const baseBoost = (isActive ? 0.18 : 0) + (isHighlighted ? 0.12 : 0) + (isReferenced ? 0.08 : 0)
-    const intensity = 0.32 + baseBoost * 0.55
-    const c = glowColor.clone().lerp(new Color(0xffffff), 0.6)
+    const c = glowColor.clone().lerp(rimWhite, 0.6)
 
     const m = new ShaderMaterial({
       transparent: true,
@@ -174,7 +173,7 @@ export function FlashbackNode({
       blending: AdditiveBlending,
       uniforms: {
         uColor: { value: c },
-        uIntensity: { value: intensity }
+        uIntensity: { value: 0.32 }
       },
       vertexShader: `
 varying vec3 vWorldPos;
@@ -202,7 +201,15 @@ void main() {
     })
 
     return m
-  }, [glowColor, isActive, isHighlighted, isReferenced])
+  }, [glowColor, rimWhite])
+
+  useEffect(() => {
+    const baseBoost = (isActive ? 0.18 : 0) + (isHighlighted ? 0.12 : 0) + (isReferenced ? 0.08 : 0)
+    const intensity = 0.32 + baseBoost * 0.55
+
+    rimMaterial.uniforms.uIntensity.value = intensity
+    ;(rimMaterial.uniforms.uColor.value as Color).copy(glowColor).lerp(rimWhite, 0.6)
+  }, [glowColor, isActive, isHighlighted, isReferenced, rimMaterial, rimWhite])
 
   useEffect(() => {
     return () => {
@@ -313,7 +320,7 @@ void main() {
   }, [flashback.image_state])
 
   const glassParams = useMemo(() => {
-    const isHigh = quality === 'high'
+    const isHigh = quality !== 'low'
     const baseBoost = (isActive ? 0.18 : 0) + (isHighlighted ? 0.12 : 0) + (isReferenced ? 0.08 : 0)
     const tint = glowColor.clone().lerp(new Color(0xffffff), 0.72)
 
@@ -473,11 +480,11 @@ void main() {
     g.rotation.y = Math.cos(t * 0.55 + flashback.flashback_id.length) * wobble
   })
 
-  const geos = quality === 'high' ? NODE_GEOS_HIGH : NODE_GEOS_LOW
+  const geos = quality === 'low' ? NODE_GEOS_LOW : NODE_GEOS_HIGH
 
   return (
     <group ref={groupRef}>
-      <mesh renderOrder={3} geometry={geos.rim}>
+      <mesh renderOrder={3} geometry={geos.rim} dispose={null}>
         <primitive object={rimMaterial} attach="material" />
       </mesh>
 
@@ -485,30 +492,35 @@ void main() {
         onClick={handleNodeClick}
         onPointerDown={(e) => e.stopPropagation()}
         renderOrder={2}
+        dispose={null}
       >
-        <primitive object={geos.glass} attach="geometry" />
-        <meshPhysicalMaterial
-          transparent
-          opacity={glassParams.opacity}
-          color={glassParams.color}
-          roughness={glassParams.roughness}
-          metalness={glassParams.metalness}
-          transmission={glassParams.transmission}
-          thickness={glassParams.thickness}
-          ior={glassParams.ior}
-          clearcoat={glassParams.clearcoat}
-          clearcoatRoughness={glassParams.clearcoatRoughness}
-          iridescence={glassParams.iridescence}
-          iridescenceIOR={glassParams.iridescenceIOR}
-          attenuationColor={glassParams.attenuationColor}
-          attenuationDistance={glassParams.attenuationDistance}
-          envMapIntensity={glassParams.envMapIntensity}
-          specularIntensity={1}
-          depthWrite={quality === 'high' ? false : true}
-          polygonOffset
-          polygonOffsetFactor={1}
-          polygonOffsetUnits={1}
-        />
+        {quality !== 'low' ? (
+          <>
+            <primitive object={geos.glass} attach="geometry" dispose={null} />
+            <meshPhysicalMaterial
+              transparent
+              opacity={glassParams.opacity}
+              color={glassParams.color}
+              roughness={glassParams.roughness}
+              metalness={glassParams.metalness}
+              transmission={glassParams.transmission}
+              thickness={glassParams.thickness}
+              ior={glassParams.ior}
+              clearcoat={glassParams.clearcoat}
+              clearcoatRoughness={glassParams.clearcoatRoughness}
+              iridescence={glassParams.iridescence}
+              iridescenceIOR={glassParams.iridescenceIOR}
+              attenuationColor={glassParams.attenuationColor}
+              attenuationDistance={glassParams.attenuationDistance}
+              envMapIntensity={glassParams.envMapIntensity}
+              specularIntensity={1}
+              depthWrite={false}
+              polygonOffset
+              polygonOffsetFactor={1}
+              polygonOffsetUnits={1}
+            />
+          </>
+        ) : null}
       </mesh>
 
       <mesh
@@ -516,8 +528,9 @@ void main() {
         onClick={handleNodeClick}
         onPointerDown={(e) => e.stopPropagation()}
         renderOrder={0}
+        dispose={null}
       >
-        <primitive object={geos.image} attach="geometry" />
+        <primitive object={geos.image} attach="geometry" dispose={null} />
       </mesh>
 
       <mesh
@@ -525,8 +538,9 @@ void main() {
         onClick={handleNodeClick}
         onPointerDown={(e) => e.stopPropagation()}
         renderOrder={1}
+        dispose={null}
       >
-        <primitive object={geos.image} attach="geometry" />
+        <primitive object={geos.image} attach="geometry" dispose={null} />
       </mesh>
     </group>
   )
