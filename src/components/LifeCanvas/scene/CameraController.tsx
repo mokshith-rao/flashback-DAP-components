@@ -24,7 +24,7 @@ type LayoutLike = {
   clusterKey?: string
 }
 
-function computeWorldBounds(layoutById: Record<string, LayoutLike>, isBrowseMode: boolean): Bounds2D | null {
+function computeWorldBounds(layoutById: Record<string, LayoutLike>, isBrowseMode: boolean, isMobile: boolean): Bounds2D | null {
   let minX = Infinity
   let maxX = -Infinity
   let minY = Infinity
@@ -51,7 +51,7 @@ function computeWorldBounds(layoutById: Record<string, LayoutLike>, isBrowseMode
   const w = Math.max(0.0001, maxX - minX)
   const h = Math.max(0.0001, maxY - minY)
   const diag = Math.sqrt(w * w + h * h)
-  const padding = clamp(diag * 0.25, 6, 20)
+  const padding = isMobile ? clamp(diag * 0.11, 2, 8) : clamp(diag * 0.15, 3, 12)
 
   return {
     minX: minX - padding,
@@ -66,6 +66,23 @@ function clampVecToBounds(v: Vector3, b: Bounds2D) {
   v.y = clamp(v.y, b.minY, b.maxY)
 }
 
+function rubberBand(v: number, min: number, max: number) {
+  if (v < min) {
+    const d = min - v
+    return min - (d * 0.35) / (1 + d * 0.15)
+  }
+  if (v > max) {
+    const d = v - max
+    return max + (d * 0.35) / (1 + d * 0.15)
+  }
+  return v
+}
+
+function rubberBandVecToBounds(v: Vector3, b: Bounds2D) {
+  v.x = rubberBand(v.x, b.minX, b.maxX)
+  v.y = rubberBand(v.y, b.minY, b.maxY)
+}
+
 function computeDistanceForRadius(radius: number, fovDeg: number) {
   const fov = (fovDeg * Math.PI) / 180
   const half = fov / 2
@@ -78,6 +95,7 @@ export function CameraController() {
   const cameraFov = (camera as PerspectiveCamera).fov ?? 45
 
   const reducedMotion = useLifeCanvasStore((s) => s.ui.reducedMotion)
+  const isMobile = useLifeCanvasStore((s) => s.ui.isMobile)
   const isBrowseMode = useLifeCanvasStore((s) => s.session === null)
   const focusFlashbackId = useLifeCanvasStore((s) => s.ui.focusRequest?.flashback_id)
   const focusNonce = useLifeCanvasStore((s) => s.ui.focusRequest?.nonce)
@@ -122,8 +140,8 @@ export function CameraController() {
   const baseEase = useMemo(() => (reducedMotion ? 'none' : 'power3.out'), [reducedMotion])
 
   const worldBounds = useMemo(() => {
-    return computeWorldBounds(layoutById, isBrowseMode)
-  }, [isBrowseMode, layoutById])
+    return computeWorldBounds(layoutById, isBrowseMode, isMobile)
+  }, [isBrowseMode, isMobile, layoutById])
 
   useEffect(() => {
     if (!isBrowseMode) return
@@ -231,9 +249,12 @@ export function CameraController() {
       const isTouch = event.pointerType === 'touch'
       const canStartPan =
         isBrowseMode &&
-        !cameraTween.current?.isActive() &&
-        !activeTween.current?.isActive() &&
         (!isTouch ? event.button === 0 : pointers.current.size === 1)
+
+      if (isBrowseMode && canStartPan) {
+        activeTween.current?.kill()
+        cameraTween.current?.kill()
+      }
 
       if (!isBrowseMode && isTouch && pointers.current.size >= 2) {
         activeTween.current?.kill()
@@ -361,6 +382,47 @@ export function CameraController() {
       isPanning.current = false
       panStarted.current = false
       idleBase.current.copy(camera.position)
+
+      if (isBrowseMode && worldBounds) {
+        const inside = new Vector3(target.current.x, target.current.y, targetPlaneZ)
+        clampVecToBounds(inside, worldBounds)
+
+        const dx = inside.x - target.current.x
+        const dy = inside.y - target.current.y
+
+        if (Math.abs(dx) > 0.0001 || Math.abs(dy) > 0.0001) {
+          activeTween.current?.kill()
+          cameraTween.current?.kill()
+
+          const offsetX = camera.position.x - target.current.x
+          const offsetY = camera.position.y - target.current.y
+
+          if (reducedMotion) {
+            target.current.x = inside.x
+            target.current.y = inside.y
+            camera.position.x = inside.x + offsetX
+            camera.position.y = inside.y + offsetY
+            idleBase.current.copy(camera.position)
+          } else {
+            cameraTween.current = gsap.to(camera.position, {
+              x: inside.x + offsetX,
+              y: inside.y + offsetY,
+              duration: 0.75,
+              ease: 'elastic.out(1, 0.35)',
+              onComplete: () => {
+                idleBase.current.copy(camera.position)
+              }
+            })
+
+            activeTween.current = gsap.to(target.current, {
+              x: inside.x,
+              y: inside.y,
+              duration: 0.75,
+              ease: 'elastic.out(1, 0.35)'
+            })
+          }
+        }
+      }
     }
 
     const onPointerCancel = (event: PointerEvent) => {
@@ -598,7 +660,7 @@ export function CameraController() {
       const desiredTarget = panDesiredTarget.current
       desiredTarget.set(panStartTarget.current.x + wx, panStartTarget.current.y + wy, targetPlaneZ)
       if (worldBounds) {
-        clampVecToBounds(desiredTarget, worldBounds)
+        rubberBandVecToBounds(desiredTarget, worldBounds)
       }
 
       const offsetX = panStartCamera.current.x - panStartTarget.current.x
