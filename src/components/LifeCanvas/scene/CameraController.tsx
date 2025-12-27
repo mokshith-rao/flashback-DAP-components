@@ -121,6 +121,7 @@ export function CameraController() {
   const { camera, gl } = useThree()
 
   const cameraFov = (camera as PerspectiveCamera).fov ?? 45
+  const baseFovRef = useRef<number>(cameraFov)
 
   const reducedMotion = useLifeCanvasStore((s) => s.ui.reducedMotion)
   const isMobile = useLifeCanvasStore((s) => s.ui.isMobile)
@@ -542,12 +543,17 @@ export function CameraController() {
     const startTarget = target.current.clone()
     const tmpCam = new Vector3()
 
+    const cam = camera as PerspectiveCamera
+    const baseFov = baseFovRef.current
+
     const side = computePlanarSide(startCam, center)
 
     const sideMag = isMobile ? clamp(distance * 0.11, 0.55, 1.25) : clamp(distance * 0.28, 1.6, 5.25)
-    const pullback = isMobile ? clamp(distance * 0.22, 1.15, 2.25) : clamp(distance * 0.44, 3.25, 7.5)
-    const duration = isMobile ? 1.25 : 1.85
+    const pullback = isMobile ? clamp(distance * 0.22, 1.15, 2.25) : clamp(distance * 0.55, 4.25, 10.5)
+    const duration = isMobile ? 1.15 : 1.85
     const ease = isMobile ? 'sine.inOut' : 'sine.inOut'
+
+    const fovKick = isMobile ? 0 : clamp(distance * 0.22, 2.2, 5.0)
 
     const mid = new Vector3(
       (startCam.x + dest.x) * 0.5 + side.x * sideMag,
@@ -557,6 +563,11 @@ export function CameraController() {
 
     const arc = { t: 0 }
 
+    const finalize = () => {
+      cam.fov = baseFov
+      cam.updateProjectionMatrix()
+    }
+
     cameraTween.current = gsap.to(arc, {
       t: 1,
       duration,
@@ -565,6 +576,12 @@ export function CameraController() {
         evalQuadraticBezier(tmpCam, startCam, mid, dest, arc.t)
         camera.position.copy(tmpCam)
 
+        if (fovKick > 0) {
+          const s = Math.sin(Math.PI * arc.t)
+          cam.fov = baseFov - fovKick * s
+          cam.updateProjectionMatrix()
+        }
+
         const tt = smoothstep01(arc.t)
         target.current.set(
           startTarget.x + (center.x - startTarget.x) * tt,
@@ -572,7 +589,11 @@ export function CameraController() {
           targetPlaneZ
         )
       },
+      onInterrupt: () => {
+        finalize()
+      },
       onComplete: () => {
+        finalize()
         desiredDistance.current = Math.max(0.1, Math.abs(camera.position.z - target.current.z))
         idleBase.current.copy(camera.position)
         logDebug('camera_focus_end', { flashback_id: focusFlashbackId })
@@ -650,13 +671,18 @@ export function CameraController() {
     const startTarget = target.current.clone()
     const tmpCam = new Vector3()
 
+    const cam = camera as PerspectiveCamera
+    const baseFov = baseFovRef.current
+
     const side = computePlanarSide(startCam, center)
 
     const dz = Math.max(0.001, dest.z - targetPlaneZ)
     const sideMag = isMobile ? clamp(dz * 0.075, 0.35, 0.9) : clamp(dz * 0.18, 1.25, 4.0)
-    const pullback = isMobile ? clamp(dz * 0.16, 1.0, 2.05) : clamp(dz * 0.34, 2.65, 6.5)
-    const duration = isMobile ? 1.3 : 1.95
+    const pullback = isMobile ? clamp(dz * 0.16, 1.0, 2.05) : clamp(dz * 0.42, 3.15, 9.0)
+    const duration = isMobile ? 1.2 : 2.0
     const ease = isMobile ? 'sine.inOut' : 'sine.inOut'
+
+    const fovKick = isMobile ? 0 : clamp(dz * 0.2, 1.8, 4.25)
 
     const mid = new Vector3(
       (startCam.x + dest.x) * 0.5 + side.x * sideMag,
@@ -666,6 +692,11 @@ export function CameraController() {
 
     const arc = { t: 0 }
 
+    const finalize = () => {
+      cam.fov = baseFov
+      cam.updateProjectionMatrix()
+    }
+
     cameraTween.current = gsap.to(arc, {
       t: 1,
       duration,
@@ -674,6 +705,12 @@ export function CameraController() {
         evalQuadraticBezier(tmpCam, startCam, mid, dest, arc.t)
         camera.position.copy(tmpCam)
 
+        if (fovKick > 0) {
+          const s = Math.sin(Math.PI * arc.t)
+          cam.fov = baseFov - fovKick * s
+          cam.updateProjectionMatrix()
+        }
+
         const tt = smoothstep01(arc.t)
         target.current.set(
           startTarget.x + (center.x - startTarget.x) * tt,
@@ -681,7 +718,11 @@ export function CameraController() {
           targetPlaneZ
         )
       },
+      onInterrupt: () => {
+        finalize()
+      },
       onComplete: () => {
+        finalize()
         desiredDistance.current = Math.max(0.1, Math.abs(camera.position.z - target.current.z))
         idleBase.current.copy(camera.position)
         logDebug('camera_reframe_end')
@@ -749,6 +790,13 @@ export function CameraController() {
       !cameraTween.current?.isActive() &&
       !activeTween.current?.isActive()
     ) {
+      const cam = camera as PerspectiveCamera
+      const baseFov = baseFovRef.current
+      if (Math.abs(cam.fov - baseFov) > 0.001) {
+        cam.fov = baseFov
+        cam.updateProjectionMatrix()
+      }
+
       const now = Date.now()
       if (now - userInputAt.current < 6000) {
         camera.up.set(0, 1, 0)
