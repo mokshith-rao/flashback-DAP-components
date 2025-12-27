@@ -10,6 +10,34 @@ function clamp(v: number, min: number, max: number) {
   return Math.min(max, Math.max(min, v))
 }
 
+ function computePlanarSide(from: Vector3, to: Vector3) {
+   const dx = from.x - to.x
+   const dy = from.y - to.y
+
+   const len = Math.sqrt(dx * dx + dy * dy)
+   if (len < 1e-6) return new Vector3(1, 0, 0)
+
+   const nx = dx / len
+   const ny = dy / len
+
+   return new Vector3(-ny, nx, 0)
+ }
+
+ function smoothstep01(t: number) {
+   const x = clamp(t, 0, 1)
+   return x * x * (3 - 2 * x)
+ }
+
+ function evalQuadraticBezier(out: Vector3, a: Vector3, b: Vector3, c: Vector3, t01: number) {
+   const t = clamp(t01, 0, 1)
+   const it = 1 - t
+   out.set(
+     it * it * a.x + 2 * it * t * b.x + t * t * c.x,
+     it * it * a.y + 2 * it * t * b.y + t * t * c.y,
+     it * it * a.z + 2 * it * t * b.z + t * t * c.z
+   )
+ }
+
 type Bounds2D = {
   minX: number
   maxX: number
@@ -108,8 +136,8 @@ export function CameraController() {
 
   const target = useRef(new Vector3(0, 0, 0))
   const idleBase = useRef(new Vector3(0, 0, 12))
-  const activeTween = useRef<gsap.core.Tween | null>(null)
-  const cameraTween = useRef<gsap.core.Tween | null>(null)
+  const activeTween = useRef<gsap.core.Animation | null>(null)
+  const cameraTween = useRef<gsap.core.Animation | null>(null)
 
   const targetPlaneZ = 0
 
@@ -510,18 +538,40 @@ export function CameraController() {
       return
     }
 
-    const proxy = {
-      cx: target.current.x,
-      cy: target.current.y,
-      cz: targetPlaneZ
-    }
+    const startCam = camera.position.clone()
+    const startTarget = target.current.clone()
+    const tmpCam = new Vector3()
 
-    cameraTween.current = gsap.to(camera.position, {
-      x: dest.x,
-      y: dest.y,
-      z: dest.z,
-      duration: 1.25,
-      ease: baseEase,
+    const side = computePlanarSide(startCam, center)
+
+    const sideMag = isMobile ? clamp(distance * 0.11, 0.55, 1.25) : clamp(distance * 0.28, 1.6, 5.25)
+    const pullback = isMobile ? clamp(distance * 0.22, 1.15, 2.25) : clamp(distance * 0.44, 3.25, 7.5)
+    const duration = isMobile ? 1.25 : 1.85
+    const ease = isMobile ? 'sine.inOut' : 'sine.inOut'
+
+    const mid = new Vector3(
+      (startCam.x + dest.x) * 0.5 + side.x * sideMag,
+      (startCam.y + dest.y) * 0.5 + side.y * sideMag,
+      Math.max(startCam.z, dest.z) + pullback
+    )
+
+    const arc = { t: 0 }
+
+    cameraTween.current = gsap.to(arc, {
+      t: 1,
+      duration,
+      ease,
+      onUpdate: () => {
+        evalQuadraticBezier(tmpCam, startCam, mid, dest, arc.t)
+        camera.position.copy(tmpCam)
+
+        const tt = smoothstep01(arc.t)
+        target.current.set(
+          startTarget.x + (center.x - startTarget.x) * tt,
+          startTarget.y + (center.y - startTarget.y) * tt,
+          targetPlaneZ
+        )
+      },
       onComplete: () => {
         desiredDistance.current = Math.max(0.1, Math.abs(camera.position.z - target.current.z))
         idleBase.current.copy(camera.position)
@@ -529,17 +579,8 @@ export function CameraController() {
       }
     })
 
-    activeTween.current = gsap.to(proxy, {
-      cx: center.x,
-      cy: center.y,
-      cz: targetPlaneZ,
-      duration: 1.05,
-      ease: baseEase,
-      onUpdate: () => {
-        target.current.set(proxy.cx, proxy.cy, targetPlaneZ)
-      }
-    })
-  }, [baseEase, camera.position, focusFlashbackId, focusNonce, focusReason, isBrowseMode, layoutById, logDebug, reducedMotion, worldBounds])
+    activeTween.current = null
+  }, [baseEase, camera.position, focusFlashbackId, focusNonce, focusReason, isBrowseMode, isMobile, layoutById, logDebug, reducedMotion, worldBounds])
 
   useEffect(() => {
     if (!reframeFlashbackIds || reframeFlashbackIds.length === 0 || reframeNonce === undefined) return
@@ -605,18 +646,41 @@ export function CameraController() {
       return
     }
 
-    const proxy = {
-      cx: target.current.x,
-      cy: target.current.y,
-      cz: targetPlaneZ
-    }
+    const startCam = camera.position.clone()
+    const startTarget = target.current.clone()
+    const tmpCam = new Vector3()
 
-    cameraTween.current = gsap.to(camera.position, {
-      x: dest.x,
-      y: dest.y,
-      z: dest.z,
-      duration: 1.35,
-      ease: baseEase,
+    const side = computePlanarSide(startCam, center)
+
+    const dz = Math.max(0.001, dest.z - targetPlaneZ)
+    const sideMag = isMobile ? clamp(dz * 0.075, 0.35, 0.9) : clamp(dz * 0.18, 1.25, 4.0)
+    const pullback = isMobile ? clamp(dz * 0.16, 1.0, 2.05) : clamp(dz * 0.34, 2.65, 6.5)
+    const duration = isMobile ? 1.3 : 1.95
+    const ease = isMobile ? 'sine.inOut' : 'sine.inOut'
+
+    const mid = new Vector3(
+      (startCam.x + dest.x) * 0.5 + side.x * sideMag,
+      (startCam.y + dest.y) * 0.5 + side.y * sideMag,
+      Math.max(startCam.z, dest.z) + pullback
+    )
+
+    const arc = { t: 0 }
+
+    cameraTween.current = gsap.to(arc, {
+      t: 1,
+      duration,
+      ease,
+      onUpdate: () => {
+        evalQuadraticBezier(tmpCam, startCam, mid, dest, arc.t)
+        camera.position.copy(tmpCam)
+
+        const tt = smoothstep01(arc.t)
+        target.current.set(
+          startTarget.x + (center.x - startTarget.x) * tt,
+          startTarget.y + (center.y - startTarget.y) * tt,
+          targetPlaneZ
+        )
+      },
       onComplete: () => {
         desiredDistance.current = Math.max(0.1, Math.abs(camera.position.z - target.current.z))
         idleBase.current.copy(camera.position)
@@ -624,22 +688,14 @@ export function CameraController() {
       }
     })
 
-    activeTween.current = gsap.to(proxy, {
-      cx: center.x,
-      cy: center.y,
-      cz: targetPlaneZ,
-      duration: 1.15,
-      ease: baseEase,
-      onUpdate: () => {
-        target.current.set(proxy.cx, proxy.cy, targetPlaneZ)
-      }
-    })
+    activeTween.current = null
   }, [
     baseEase,
     camera.position,
     cameraFov,
     focusFlashbackId,
     isBrowseMode,
+    isMobile,
     layoutById,
     logDebug,
     reducedMotion,
