@@ -10,6 +10,62 @@ function clamp(v: number, min: number, max: number) {
   return Math.min(max, Math.max(min, v))
 }
 
+type Bounds2D = {
+  minX: number
+  maxX: number
+  minY: number
+  maxY: number
+}
+
+type LayoutLike = {
+  x: number
+  y: number
+  scale?: number
+  clusterKey?: string
+}
+
+function computeWorldBounds(layoutById: Record<string, LayoutLike>, isBrowseMode: boolean): Bounds2D | null {
+  let minX = Infinity
+  let maxX = -Infinity
+  let minY = Infinity
+  let maxY = -Infinity
+
+  for (const k of Object.keys(layoutById)) {
+    const l = layoutById[k]
+    if (!l) continue
+
+    const isBrowseLayout = l.clusterKey === 'browse'
+    if (isBrowseMode ? !isBrowseLayout : isBrowseLayout) continue
+
+    const scale = l.scale ?? 1
+    const r = 0.9 + scale * 0.75
+
+    minX = Math.min(minX, l.x - r)
+    maxX = Math.max(maxX, l.x + r)
+    minY = Math.min(minY, l.y - r)
+    maxY = Math.max(maxY, l.y + r)
+  }
+
+  if (!Number.isFinite(minX) || !Number.isFinite(maxX) || !Number.isFinite(minY) || !Number.isFinite(maxY)) return null
+
+  const w = Math.max(0.0001, maxX - minX)
+  const h = Math.max(0.0001, maxY - minY)
+  const diag = Math.sqrt(w * w + h * h)
+  const padding = clamp(diag * 0.25, 6, 20)
+
+  return {
+    minX: minX - padding,
+    maxX: maxX + padding,
+    minY: minY - padding,
+    maxY: maxY + padding
+  }
+}
+
+function clampVecToBounds(v: Vector3, b: Bounds2D) {
+  v.x = clamp(v.x, b.minX, b.maxX)
+  v.y = clamp(v.y, b.minY, b.maxY)
+}
+
 function computeDistanceForRadius(radius: number, fovDeg: number) {
   const fov = (fovDeg * Math.PI) / 180
   const half = fov / 2
@@ -58,11 +114,16 @@ export function CameraController() {
   const panNowClient = useRef({ x: 0, y: 0 })
   const panStartCamera = useRef(new Vector3())
   const panStartTarget = useRef(new Vector3())
+  const panDesiredTarget = useRef(new Vector3())
   const panStarted = useRef(false)
   const panRect = useRef({ w: 1, h: 1 })
   const panWorld = useRef({ w: 1, h: 1 })
 
   const baseEase = useMemo(() => (reducedMotion ? 'none' : 'power3.out'), [reducedMotion])
+
+  const worldBounds = useMemo(() => {
+    return computeWorldBounds(layoutById, isBrowseMode)
+  }, [isBrowseMode, layoutById])
 
   useEffect(() => {
     if (!isBrowseMode) return
@@ -354,6 +415,9 @@ export function CameraController() {
     if (prev && prev.nonce === focusNonce && (prev.hadLayout || !hadLayout)) return
     handledFocus.current = { nonce: focusNonce, hadLayout }
     const center = new Vector3(layout.x, layout.y, targetPlaneZ)
+    if (worldBounds) {
+      clampVecToBounds(center, worldBounds)
+    }
 
     const scale = layout.scale ?? 1
     const distance = 7.5 - Math.min(1.4, Math.max(0, scale - 0.8)) * 1.8
@@ -413,7 +477,7 @@ export function CameraController() {
         target.current.set(proxy.cx, proxy.cy, targetPlaneZ)
       }
     })
-  }, [baseEase, camera.position, focusFlashbackId, focusNonce, focusReason, isBrowseMode, layoutById, logDebug, reducedMotion])
+  }, [baseEase, camera.position, focusFlashbackId, focusNonce, focusReason, isBrowseMode, layoutById, logDebug, reducedMotion, worldBounds])
 
   useEffect(() => {
     if (!reframeFlashbackIds || reframeFlashbackIds.length === 0 || reframeNonce === undefined) return
@@ -450,6 +514,9 @@ export function CameraController() {
     if (pts.length === 0) return
 
     const center = pts.reduce((acc, p) => acc.add(p), new Vector3()).multiplyScalar(1 / pts.length)
+    if (worldBounds) {
+      clampVecToBounds(center, worldBounds)
+    }
 
     let radius = 0.5
     for (const p of pts) {
@@ -516,7 +583,8 @@ export function CameraController() {
     reducedMotion,
     reframeNonce,
     reframeReason,
-    reframeFlashbackIds
+    reframeFlashbackIds,
+    worldBounds
   ])
 
   useFrame((state, delta) => {
@@ -527,8 +595,17 @@ export function CameraController() {
       const wx = (-dx / panRect.current.w) * panWorld.current.w
       const wy = (dy / panRect.current.h) * panWorld.current.h
 
-      camera.position.set(panStartCamera.current.x + wx, panStartCamera.current.y + wy, panStartCamera.current.z)
-      target.current.set(panStartTarget.current.x + wx, panStartTarget.current.y + wy, targetPlaneZ)
+      const desiredTarget = panDesiredTarget.current
+      desiredTarget.set(panStartTarget.current.x + wx, panStartTarget.current.y + wy, targetPlaneZ)
+      if (worldBounds) {
+        clampVecToBounds(desiredTarget, worldBounds)
+      }
+
+      const offsetX = panStartCamera.current.x - panStartTarget.current.x
+      const offsetY = panStartCamera.current.y - panStartTarget.current.y
+
+      camera.position.set(desiredTarget.x + offsetX, desiredTarget.y + offsetY, panStartCamera.current.z)
+      target.current.copy(desiredTarget)
       idleBase.current.copy(camera.position)
     }
 

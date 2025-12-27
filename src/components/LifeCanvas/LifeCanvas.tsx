@@ -52,7 +52,7 @@ export function LifeCanvas() {
             disableAnimation={reducedMotion}
             mouseInteraction={false}
             mouseRepulsion={false}
-            density={quality === 'high' ? 1.1 : 0.95}
+            density={quality === 'high' ? 0.48 : 0.4}
             glowIntensity={quality === 'high' ? 0.78 : 0.64}
             saturation={0.15}
             hueShift={240}
