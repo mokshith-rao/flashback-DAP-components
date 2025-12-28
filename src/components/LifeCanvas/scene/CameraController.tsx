@@ -4,7 +4,7 @@ import { PerspectiveCamera, Vector3 } from 'three'
 
 import { useFrame, useThree } from '@react-three/fiber'
 
-import { useLifeCanvasStore } from '@/store/lifeCanvasStore'
+import { useLifeCanvasStore } from '../../../store/lifeCanvasStore'
 
 function clamp(v: number, min: number, max: number) {
   return Math.min(max, Math.max(min, v))

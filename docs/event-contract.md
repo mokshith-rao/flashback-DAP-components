@@ -1,6 +1,10 @@
-# LifeCanvas WebSocket event contract
+# LifeCanvas WebSocket event contract (dev-only)
 
-This app connects to **`VITE_WS_URL`** using WebSocket and expects **one JSON object per message**.
+WebSocket is optional and intended for development-time updates (e.g. progressive image refinement).
+
+The primary data source in production is REST (`/flashbacks`, `/people`, etc.) provided by the host application.
+
+If enabled, the playground connects to **`VITE_WS_URL`** using WebSocket and expects **one JSON object per message**.
 
 Every message is a discriminated union:
 

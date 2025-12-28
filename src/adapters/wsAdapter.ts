@@ -1,4 +1,4 @@
-import { parseWsEvent, type WsEvent } from '@/adapters/wsEvents'
+import { parseWsEvent, type WsEvent } from './wsEvents'
 
 export type WsConnectionStatus = 'idle' | 'connecting' | 'connected' | 'disconnected' | 'error'
 

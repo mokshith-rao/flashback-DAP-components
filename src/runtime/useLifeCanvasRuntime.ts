@@ -1,26 +1,35 @@
 import { useEffect } from 'react'
 
-import { createWsAdapter } from '@/adapters/wsAdapter'
-import { useLifeCanvasStore } from '@/store/lifeCanvasStore'
+import { createWsAdapter } from '../adapters/wsAdapter'
+import type { WsEvent } from '../adapters/wsEvents'
+import { useLifeCanvasStore } from '../store/lifeCanvasStore'
 
 export type LifeCanvasRuntimeOptions = {
+  enabled?: boolean
   wsUrl: string
   authToken?: string
+  filterEvent?: (event: WsEvent) => boolean
 }
 
-export function useLifeCanvasRuntime({ wsUrl, authToken }: LifeCanvasRuntimeOptions) {
+export function useLifeCanvasRuntime({ enabled = true, wsUrl, authToken, filterEvent }: LifeCanvasRuntimeOptions) {
   const applyEvent = useLifeCanvasStore((s) => s.applyEvent)
   const setConnection = useLifeCanvasStore((s) => s.setConnection)
   const setWsUrl = useLifeCanvasStore((s) => s.setWsUrl)
   const setReducedMotion = useLifeCanvasStore((s) => s.setReducedMotion)
 
   useEffect(() => {
+    if (!enabled) return
+    if (!wsUrl) return
+
     setWsUrl(wsUrl)
 
     const adapter = createWsAdapter({
       url: wsUrl,
       authToken,
-      onEvent: applyEvent,
+      onEvent: (evt) => {
+        if (filterEvent && !filterEvent(evt)) return
+        applyEvent(evt)
+      },
       onStatus: setConnection
     })
 
@@ -29,7 +38,7 @@ export function useLifeCanvasRuntime({ wsUrl, authToken }: LifeCanvasRuntimeOpti
     return () => {
       adapter.disconnect()
     }
-  }, [applyEvent, authToken, setConnection, setWsUrl, wsUrl])
+  }, [applyEvent, authToken, enabled, filterEvent, setConnection, setWsUrl, wsUrl])
 
   useEffect(() => {
     if (typeof window === 'undefined') return

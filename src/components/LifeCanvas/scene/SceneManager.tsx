@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef } from 'react'
 
-import type { LayoutWorkerRequest, LayoutWorkerResponse } from '@/layout/layoutWorkerProtocol'
-import type { NodeLayout } from '@/layout/layoutTypes'
-import { useLifeCanvasStore } from '@/store/lifeCanvasStore'
+import type { LayoutWorkerRequest, LayoutWorkerResponse } from '../../../layout/layoutWorkerProtocol'
+import type { NodeLayout } from '../../../layout/layoutTypes'
+import { useLifeCanvasStore } from '../../../store/lifeCanvasStore'
 
 import { FlashbackNode } from './FlashbackNode'
 

@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 
-import { useLifeCanvasStore } from '@/store/lifeCanvasStore'
+import { useLifeCanvasStore } from '../../store/lifeCanvasStore'
 
 export function PeopleArc() {
   const peopleById = useLifeCanvasStore((s) => s.peopleById)

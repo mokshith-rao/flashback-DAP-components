@@ -1,15 +1,15 @@
 import { Canvas } from '@react-three/fiber'
 import { Suspense, useEffect, useMemo } from 'react'
 
-import { LightRays } from '@/components/LightRays/LightRays'
-import { Background } from '@/components/LifeCanvas/scene/Background'
-import { CameraController } from '@/components/LifeCanvas/scene/CameraController'
-import Galaxy from '@/components/LifeCanvas/scene/Galaxy'
-import { Particles } from '@/components/LifeCanvas/scene/Particles'
-import { PostFX } from '@/components/LifeCanvas/scene/PostFX'
-import { SceneManager } from '@/components/LifeCanvas/scene/SceneManager'
-import { WorldFX } from '@/components/LifeCanvas/scene/WorldFX'
-import { useLifeCanvasStore } from '@/store/lifeCanvasStore'
+import { LightRays } from '../LightRays/LightRays'
+import { Background } from './scene/Background'
+import { CameraController } from './scene/CameraController'
+import Galaxy from './scene/Galaxy'
+import { Particles } from './scene/Particles'
+import { PostFX } from './scene/PostFX'
+import { SceneManager } from './scene/SceneManager'
+import { WorldFX } from './scene/WorldFX'
+import { useLifeCanvasStore } from '../../store/lifeCanvasStore'
 
 export function LifeCanvas() {
   const quality = useLifeCanvasStore((s) => s.ui.qualityTier)

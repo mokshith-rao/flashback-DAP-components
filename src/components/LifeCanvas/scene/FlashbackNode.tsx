@@ -14,11 +14,11 @@ import {
 
 import { useFrame } from '@react-three/fiber'
 
-import { acquireTexture, releaseTexture } from '@/components/LifeCanvas/scene/textureCache'
-import type { NodeLayout } from '@/layout/layoutTypes'
-import { useLifeCanvasStore } from '@/store/lifeCanvasStore'
-import type { FlashbackEntity } from '@/types/domain'
-import { emotionGlow } from '@/theme/theme'
+import { acquireTexture, releaseTexture } from './textureCache'
+import type { NodeLayout } from '../../../layout/layoutTypes'
+import { useLifeCanvasStore } from '../../../store/lifeCanvasStore'
+import type { FlashbackEntity } from '../../../types/domain'
+import { emotionGlow } from '../../../theme/theme'
 
  const NODE_SEGMENTS_HIGH = [54, 36] as const
  const NODE_SEGMENTS_LOW = [24, 16] as const

@@ -1,4 +1,4 @@
-import type { Emotion } from '@/theme/theme'
+import type { Emotion } from '../theme/theme'
 
 export type FlashbackImageState = 'sketch' | 'draft' | 'final'
 

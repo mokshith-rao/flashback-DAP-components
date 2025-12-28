@@ -12,7 +12,7 @@ import { useFrame, useThree } from '@react-three/fiber'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Quaternion, Vector2, Vector3 } from 'three'
 
-import { useLifeCanvasStore } from '@/store/lifeCanvasStore'
+import { useLifeCanvasStore } from '../../../store/lifeCanvasStore'
 
 const chromaOffsetBase = new Vector2(0.00055, 0.00045)
 

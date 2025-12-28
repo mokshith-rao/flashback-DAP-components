@@ -16,7 +16,7 @@ import {
 } from 'three'
 import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js'
 
-import { useLifeCanvasStore, type WorldPreset } from '@/store/lifeCanvasStore'
+import { useLifeCanvasStore, type WorldPreset } from '../../../store/lifeCanvasStore'
 
 function getHdriIntensity(worldPreset: WorldPreset) {
   return worldPreset === 'rain' ? 0.62 : worldPreset === 'snow' ? 0.68 : 1

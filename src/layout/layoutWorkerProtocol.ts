@@ -1,5 +1,5 @@
-import type { ComputeLayoutInput } from '@/layout/computeLayout'
-import type { NodeLayout } from '@/layout/layoutTypes'
+import type { ComputeLayoutInput } from './computeLayout'
+import type { NodeLayout } from './layoutTypes'
 
 export type LayoutWorkerRequest = {
   type: 'compute'

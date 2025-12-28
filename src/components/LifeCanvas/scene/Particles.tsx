@@ -2,7 +2,7 @@ import { useFrame } from '@react-three/fiber'
 import { useMemo, useRef } from 'react'
 import { AdditiveBlending, BufferAttribute, BufferGeometry, Points, PointsMaterial } from 'three'
 
-import { useLifeCanvasStore } from '@/store/lifeCanvasStore'
+import { useLifeCanvasStore } from '../../../store/lifeCanvasStore'
 
 export function Particles() {
   const quality = useLifeCanvasStore((s) => s.ui.qualityTier)

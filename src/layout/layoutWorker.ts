@@ -1,5 +1,5 @@
-import { computeLayout } from '@/layout/computeLayout'
-import type { LayoutWorkerRequest, LayoutWorkerResponse } from '@/layout/layoutWorkerProtocol'
+import { computeLayout } from './computeLayout'
+import type { LayoutWorkerRequest, LayoutWorkerResponse } from './layoutWorkerProtocol'
 
 type WorkerCtx = {
   postMessage: (message: LayoutWorkerResponse) => void

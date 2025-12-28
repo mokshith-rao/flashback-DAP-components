@@ -1,4 +1,4 @@
-import { useLifeCanvasStore } from '@/store/lifeCanvasStore'
+import { useLifeCanvasStore } from '../../store/lifeCanvasStore'
 
 export function ConnectionBanner() {
   const status = useLifeCanvasStore((s) => s.connection.status)

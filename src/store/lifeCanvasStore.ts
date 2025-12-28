@@ -1,8 +1,8 @@
 import { create } from 'zustand'
 
-import type { WsEvent } from '@/adapters/wsEvents'
-import type { NodeLayout } from '@/layout/layoutTypes'
-import type { FlashbackEntity, PersonEntity, SessionEntity } from '@/types/domain'
+import type { WsEvent } from '../adapters/wsEvents'
+import type { NodeLayout } from '../layout/layoutTypes'
+import type { FlashbackEntity, PersonEntity, SessionEntity } from '../types/domain'
 
 export type QualityTier = 'low' | 'medium' | 'high'
 
@@ -77,6 +77,11 @@ export type LifeCanvasState = {
   setWsUrl: (wsUrl: string) => void
   setConnection: (state: ConnectionState) => void
   setSession: (session: SessionEntity | null) => void
+  setEntities: (data: {
+    flashbacks: FlashbackEntity[]
+    people: PersonEntity[]
+    session?: SessionEntity | null
+  }) => void
   applyEvent: (event: WsEvent) => void
   setLayoutById: (layoutById: Record<string, NodeLayout>) => void
 
@@ -174,6 +179,35 @@ export const useLifeCanvasStore = create<LifeCanvasState>((set, get) => {
           softReframeRequest: null
         }
       })),
+
+    setEntities: ({ flashbacks, people, session }) => {
+      const flashbacksById: Record<string, FlashbackEntity> = {}
+      for (const fb of flashbacks) flashbacksById[fb.flashback_id] = fb
+
+      const peopleById: Record<string, PersonEntity> = {}
+      for (const p of people) peopleById[p.person_id] = p
+
+      const nextSession = session ?? null
+
+      set((state) => ({
+        session: nextSession,
+        flashbacksById,
+        peopleById,
+        referencedFlashbackIds: [],
+        layoutById: {},
+        ui: {
+          ...state.ui,
+          focusRequest: null,
+          softReframeRequest: null
+        }
+      }))
+
+      get().logDebug('entities_hydrated', {
+        flashbacks: flashbacks.length,
+        people: people.length,
+        session: nextSession ? nextSession.session_id : null
+      })
+    },
 
     setLayoutById: (layoutById) => set({ layoutById }),
 

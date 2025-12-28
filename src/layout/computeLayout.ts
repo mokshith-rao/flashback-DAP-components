@@ -1,4 +1,4 @@
-import type { Emotion } from '@/theme/theme'
+import type { Emotion } from '../theme/theme'
 
 import type { NodeLayout } from './layoutTypes'
 

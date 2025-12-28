@@ -1,16 +1,28 @@
 # Backend wiring notes
 
-## Connection
+## REST (primary)
 
-- The frontend reads `VITE_WS_URL` and opens a WebSocket connection.
-- If `VITE_AUTH_TOKEN` is present, the frontend appends it as a query param: `?token=...`.
+LifeCanvas is intended to be embedded in a host application. The host provides a data adapter.
+
+Recommended endpoints:
+
+- `GET /flashbacks`
+- `GET /people`
+- `GET /session` (optional)
+
+The response shapes should match the types in `src/types/domain.ts`.
+
+## WebSocket (optional, dev-only)
+
+- The playground reads `VITE_WS_URL` and can open a WebSocket connection.
+- If `VITE_AUTH_TOKEN` is present, it is appended as a query param: `?token=...`.
 
 ## Message framing
 
 - Send **one JSON object per WS message**.
 - The frontend validates all inbound messages (see `src/adapters/wsEvents.ts`).
 
-## Recommended startup sequence
+## Recommended startup sequence (legacy playground WS bootstrap)
 
 When a client connects:
 

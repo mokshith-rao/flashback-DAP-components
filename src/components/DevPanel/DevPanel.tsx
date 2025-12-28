@@ -1,6 +1,6 @@
 import type { ChangeEvent } from 'react'
 
-import { useLifeCanvasStore, type QualityTier, type WorldPreset } from '@/store/lifeCanvasStore'
+import { useLifeCanvasStore, type QualityTier, type WorldPreset } from '../../store/lifeCanvasStore'
 
 const worldPresets: Array<{ value: WorldPreset; label: string }> = [
   { value: 'sunny', label: 'Sunny' },

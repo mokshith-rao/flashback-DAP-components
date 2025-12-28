@@ -3,10 +3,23 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/types/index.d.ts",
+  "files": [
+    "dist"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/types/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
   "scripts": {
     "dev": "vite --host",
     "dev:mock": "concurrently -n mock,vite -c cyan,magenta \"tsx scripts/mock-ws-server.ts\" \"vite\"",
     "build": "vite build",
+    "build:lib": "vite build -c vite.lib.config.ts && tsc -p tsconfig.build.json",
     "preview": "vite preview",
     "check": "tsc -p tsconfig.json --noEmit",
     "test": "vitest",
@@ -14,6 +27,10 @@
     "lint": "eslint .",
     "format": "prettier . --check",
     "format:write": "prettier . --write"
+  },
+  "peerDependencies": {
+    "react": "^18",
+    "react-dom": "^18"
   },
   "dependencies": {
     "@react-three/drei": "^9.112.0",

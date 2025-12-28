@@ -16,7 +16,7 @@ import {
   type Mesh
 } from 'three'
 
-import { useLifeCanvasStore, type WorldPreset } from '@/store/lifeCanvasStore'
+import { useLifeCanvasStore, type WorldPreset } from '../../../store/lifeCanvasStore'
 
 const screenOverlayVert = /* glsl */ `
 varying vec2 vUv;

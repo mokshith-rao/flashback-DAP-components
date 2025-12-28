@@ -1,8 +1,8 @@
-# LifeCanvas (isolated, production-ready)
+# LifeCanvas (isolated development + reusable package)
 
 Canvas-first SPA component for rendering a 2.5D flashback scene using **three.js + react-three-fiber**.
 
-## Quickstart
+## Quickstart (playground)
 
 - **Install**
 
@@ -11,7 +11,8 @@ Canvas-first SPA component for rendering a 2.5D flashback scene using **three.js
 - **Configure env**
 
   - Copy `.env.example` to `.env.local`
-  - Set **`VITE_WS_URL`** to your backend WebSocket URL (or keep `ws://localhost:8787` for the mock server)
+  - Preferred: set **`VITE_API_BASE_URL`** to your backend base URL (REST).
+  - Optional (dev-only): set **`VITE_WS_URL`** for progressive image updates during a session.
 
 - **Run**
 
@@ -19,10 +20,17 @@ Canvas-first SPA component for rendering a 2.5D flashback scene using **three.js
 
 ## Environment variables
 
-- **`VITE_WS_URL` (required)**
+- **`VITE_API_BASE_URL` (recommended)**
 
-  - WebSocket URL the canvas connects to at runtime.
-  - If missing, the app shows an instruction screen and will not boot.
+  - Base URL for REST endpoints.
+  - The default adapter expects:
+    - `GET /flashbacks`
+    - `GET /people`
+    - `GET /session` (optional)
+
+- **`VITE_WS_URL` (optional, dev-only)**
+
+  - WebSocket URL used only for development-time image updates.
 
 - **`VITE_AUTH_TOKEN` (optional)**
 
@@ -36,12 +44,15 @@ If your real backend is not ready yet, you can run a local mock WebSocket server
 
 This expects `VITE_WS_URL=ws://localhost:8787` (see `.env.example` / `.env.local`).
 
-This still exercises the **real runtime WS adapter** (no in-app mock data). In production you should point `VITE_WS_URL` to your real backend.
+This still exercises the **real runtime WS adapter** (no in-app mock data). WebSocket is not required for production usage.
 
 ## Docs
 
 - `docs/event-contract.md`
 - `docs/backend-wiring.md`
+- `docs/integration-nextjs.md`
+- `docs/public-api.md`
+- `docs/dev-websocket.md`
 
 ## Repo structure
 

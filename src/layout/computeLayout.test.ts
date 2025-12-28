@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
-import { computeLayout } from '@/layout/computeLayout'
-import type { Emotion } from '@/theme/theme'
+import { computeLayout } from './computeLayout'
+import type { Emotion } from '../theme/theme'
 
 describe('computeLayout', () => {
   it('is deterministic for the same input', () => {
